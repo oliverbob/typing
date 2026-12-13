@@ -575,11 +575,11 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 
     #user-modal .modal-content { max-width: 420px; width: 90%; }
     #user-modal p { opacity: 0.8; }
-    #user-name-input {
+    #auth-username, #auth-password {
         width: 100%;
         box-sizing: border-box;
         padding: 10px 14px;
-        margin: 0.5rem 0 1rem;
+        margin: 0.5rem 0 0;
         background-color: rgba(0, 0, 0, 0.25);
         border: 1px solid #3b4048;
         border-radius: 6px;
@@ -587,7 +587,30 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         font-family: var(--font-body);
         font-size: 1rem;
     }
-    #user-name-input:focus { outline: none; border-color: var(--main-color); }
+    #auth-password { margin-bottom: 0.5rem; }
+    #auth-username:focus, #auth-password:focus { outline: none; border-color: var(--main-color); }
+    .auth-error {
+        color: var(--error-color);
+        font-size: 0.85rem;
+        margin: 0.25rem 0 0.5rem;
+        min-height: 1em;
+    }
+    #auth-register-btn.secondary { background-color: #4a5058; }
+    #auth-register-btn.secondary:hover { background-color: #5f6672; }
+    .auth-guest {
+        display: block;
+        width: 100%;
+        margin-top: 1rem;
+        background: none;
+        border: none;
+        color: var(--text-color);
+        opacity: 0.6;
+        font-size: 0.85rem;
+        cursor: pointer;
+        text-decoration: underline;
+        font-family: var(--font-body);
+    }
+    .auth-guest:hover { opacity: 0.9; }
 
     .passed-mark { color: var(--correct-color); font-weight: 600; }
     .offline-note { color: var(--error-color); font-size: 0.8rem; opacity: 0.85; margin-top: 0.5rem; }
@@ -948,13 +971,16 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 
         <div id="user-modal" class="modal-overlay hidden">
             <div class="modal-content">
-                <h2>Welcome to Typing Trainer</h2>
-                <p>Enter a name to save your progress, streaks and best scores.</p>
-                <input type="text" id="user-name-input" placeholder="Your name…" maxlength="64" autocomplete="off">
+                <h2 id="auth-title">Log In</h2>
+                <p id="auth-sub">Log in to sync your progress, or create an account.</p>
+                <input type="text" id="auth-username" placeholder="Username" maxlength="32" autocomplete="username" spellcheck="false">
+                <input type="password" id="auth-password" placeholder="Password" maxlength="128" autocomplete="current-password">
+                <div id="auth-error" class="auth-error hidden"></div>
                 <div class="modal-buttons">
-                    <button id="user-save-btn">Save</button>
-                    <button id="user-skip-btn">Continue as Guest</button>
+                    <button id="auth-login-btn">Log In</button>
+                    <button id="auth-register-btn" class="secondary">Create Account</button>
                 </div>
+                <button id="auth-guest-btn" class="auth-guest">Continue as Guest (saved on this device only)</button>
             </div>
         </div>
 
@@ -1034,9 +1060,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const coachMetaEl = document.getElementById('coach-meta');
     const coachCloseBtn = document.getElementById('coach-close-btn');
     const userModal = document.getElementById('user-modal');
-    const userNameInput = document.getElementById('user-name-input');
-    const userSaveBtn = document.getElementById('user-save-btn');
-    const userSkipBtn = document.getElementById('user-skip-btn');
+    const authUsername = document.getElementById('auth-username');
+    const authPassword = document.getElementById('auth-password');
+    const authError = document.getElementById('auth-error');
+    const authTitle = document.getElementById('auth-title');
+    const authSub = document.getElementById('auth-sub');
+    const authLoginBtn = document.getElementById('auth-login-btn');
+    const authRegisterBtn = document.getElementById('auth-register-btn');
+    const authGuestBtn = document.getElementById('auth-guest-btn');
     const userBadge = document.getElementById('user-badge');
     const userBadgeName = document.getElementById('user-badge-name');
     const pwStreak = document.getElementById('pw-streak');
@@ -1447,8 +1478,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ============ v2: progress persistence (SQLite backend, localStorage fallback) ============
+    // ---- Auth: logged-in account (username + session token) ----
+    function getAuth() {
+        try { return JSON.parse(localStorage.getItem('typing.auth')) || null; } catch (e) { return null; }
+    }
+    function setAuth(user, token) {
+        try { localStorage.setItem('typing.auth', JSON.stringify({ user, token })); } catch (e) {}
+    }
+    function clearAuth() {
+        try { localStorage.removeItem('typing.auth'); } catch (e) {}
+    }
     function currentUserId() {
-        try { return localStorage.getItem('typing.user') || ''; } catch (e) { return ''; }
+        const a = getAuth();
+        return (a && a.user) ? a.user : '';
+    }
+    function authToken() {
+        const a = getAuth();
+        return (a && a.token) ? a.token : '';
     }
 
     function localProgressKey() { return 'typing.progress.' + (currentUserId() || 'guest'); }
@@ -1465,12 +1511,22 @@ document.addEventListener('DOMContentLoaded', () => {
     async function api(path, options = {}) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), options.timeout || 15000);
+        const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+        const tok = authToken();
+        if (tok) headers['X-Token'] = tok;
         try {
             const resp = await fetch(API_BASE + path, {
-                headers: { 'Content-Type': 'application/json' },
+                method: options.method || 'GET',
+                headers,
+                body: options.body,
                 signal: controller.signal,
-                ...options,
             });
+            if (resp.status === 401) {
+                let detail = '';
+                try { detail = (await resp.json()).detail || ''; } catch (e) { /* ignore */ }
+                if (tok && !/\/api\/(login|register)$/.test(path)) handleAuthExpired();
+                throw new Error(detail || 'Please log in to use this feature.');
+            }
             if (!resp.ok) {
                 let detail = '';
                 try { detail = (await resp.json()).detail || ''; } catch (e) { /* ignore */ }
@@ -1521,6 +1577,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const p = localProgress();
         const key = String(lessonIndex);
         const entry = p.per_lesson[key] || { best_wpm: 0, best_accuracy: 0, attempts: 0, passed: 0 };
+        const prevBest = entry.best_wpm || 0;
         entry.attempts += 1;
         if (wpm > entry.best_wpm) { entry.best_wpm = wpm; entry.best_accuracy = accuracy; }
         if (passed) entry.passed = 1;
@@ -1531,6 +1588,8 @@ document.addEventListener('DOMContentLoaded', () => {
         p.today = new Date().toISOString().slice(0, 10);
         saveLocalProgress(p);
         renderProgress(p);
+        // Personal-best celebration (regular lessons only, not first attempt)
+        if (!isChallenge && prevBest > 0 && wpm > prevBest) recordCelebration(wpm, prevBest);
         checkBadges(p);
 
         if (!user) return; // guest: local only
@@ -1897,7 +1956,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     async function startDaily() {
         const user = currentUserId();
-        if (!user) { promptForUser(); showToast('Enter a name first so we can save your daily streak!', 'error'); return; }
+        if (!user) { showAuthModal('login'); showToast('Log in or create an account to save your daily streak!', 'error'); return; }
         dailyBtn.disabled = true;
         const orig = dailyBtn.innerHTML;
         dailyBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Daily';
@@ -1924,28 +1983,88 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateUserBadge() {
         const user = currentUserId();
+        let guest = false;
+        try { guest = localStorage.getItem('typing.guest') === '1'; } catch (e) {}
         if (user) {
             userBadge.style.display = 'inline-flex';
             userBadgeName.textContent = user;
+        } else if (guest) {
+            userBadge.style.display = 'inline-flex';
+            userBadgeName.textContent = 'Guest · log in';
         } else {
             userBadge.style.display = 'none';
         }
     }
 
-    function promptForUser() {
+    function showAuthModal(mode) {
+        const isRegister = mode === 'register';
+        authTitle.textContent = isRegister ? 'Create Account' : 'Log In';
+        authSub.textContent = isRegister
+            ? 'Pick a username and password. Your progress is saved to your account.'
+            : 'Log in to sync your progress, or create an account.';
+        authLoginBtn.textContent = isRegister ? 'Create Account' : 'Log In';
+        authLoginBtn.dataset.mode = mode;
+        authError.classList.add('hidden');
+        authError.textContent = '';
         userModal.classList.remove('hidden');
-        setTimeout(() => userNameInput.focus(), 50);
+        setTimeout(() => authUsername.focus(), 50);
     }
 
-    function saveUserName() {
-        const name = userNameInput.value.trim();
-        if (name) {
-            try { localStorage.setItem('typing.user', name); } catch (e) { /* ignore */ }
+    function authErrorMessage(msg) {
+        authError.textContent = msg;
+        authError.classList.remove('hidden');
+    }
+
+    async function submitAuth() {
+        const mode = authLoginBtn.dataset.mode || 'login';
+        const username = authUsername.value.trim();
+        const password = authPassword.value;
+        if (!username || !password) { authErrorMessage('Please enter a username and password.'); return; }
+        authLoginBtn.disabled = true;
+        try {
+            const endpoint = mode === 'register' ? '/api/register' : '/api/login';
+            const data = await api(endpoint, { method: 'POST', body: JSON.stringify({ username, password }) });
+            setAuth(data.user, data.token);
+            try { localStorage.removeItem('typing.guest'); } catch (e) {}
+            userModal.classList.add('hidden');
+            authPassword.value = '';
+            updateUserBadge();
+            loadProgress();
+            buddySay(`Welcome, ${data.user}! Let's type!`, 3000);
+            inputFieldEl.focus();
+        } catch (e) {
+            authErrorMessage(e.message === 'Failed to fetch' ? 'Cannot reach the typing server.' : e.message);
+        } finally {
+            authLoginBtn.disabled = false;
         }
+    }
+
+    function continueAsGuest() {
+        try { localStorage.setItem('typing.guest', '1'); } catch (e) {}
         userModal.classList.add('hidden');
         updateUserBadge();
-        loadProgress();
         inputFieldEl.focus();
+    }
+
+    function logout() {
+        const tok = authToken();
+        clearAuth();
+        try { localStorage.removeItem('typing.guest'); } catch (e) {}
+        updateUserBadge();
+        if (tok) { try { fetch(API_BASE + '/api/logout', { method: 'POST', headers: { 'X-Token': tok } }); } catch (e) {} }
+        renderProgress(localProgress());
+        showAuthModal('login');
+    }
+
+    let authExpiredHandled = false;
+    function handleAuthExpired() {
+        if (authExpiredHandled) return;
+        authExpiredHandled = true;
+        clearAuth();
+        updateUserBadge();
+        showAuthModal('login');
+        showToast('Session expired — please log in again.', 'error');
+        setTimeout(() => { authExpiredHandled = false; }, 1500);
     }
 
     function anyModalOpen() {
@@ -1961,7 +2080,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (missionModalEl && !missionModalEl.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' || e.code === 'Space') document.getElementById('mission-start-btn').click(); return; }
         const mapModalEl = document.getElementById('map-modal');
         if (mapModalEl && !mapModalEl.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape') mapModalEl.classList.add('hidden'); return; }
-        if (!userModal.classList.contains('hidden')) { if (e.key === 'Enter') { e.preventDefault(); userSaveBtn.click(); } return; }
+        if (!userModal.classList.contains('hidden')) { if (e.key === 'Enter') { e.preventDefault(); authLoginBtn.click(); } return; }
         if (!coachModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape' || e.key === 'Enter' || e.code === 'Space') coachCloseBtn.click(); return; }
         if (!resultsModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' && !nextLessonBtn.classList.contains('hidden')) nextLessonBtn.click(); else if (e.key === ' ' || e.code === 'Space' || e.key === 'Tab') tryAgainBtn.click(); return; }
         if (e.key === 'Tab' && document.activeElement === inputFieldEl) { e.preventDefault(); const start = inputFieldEl.selectionStart; inputFieldEl.value = inputFieldEl.value.substring(0, start) + ' ' + inputFieldEl.value.substring(start); inputFieldEl.selectionStart = inputFieldEl.selectionEnd = start + 1; inputFieldEl.dispatchEvent(new Event('input', { bubbles: true })); playKeySound('space'); return; }
@@ -2003,9 +2122,13 @@ document.addEventListener('DOMContentLoaded', () => {
     coachCloseBtn.addEventListener('click', () => coachModal.classList.add('hidden'));
     challengeBtn.addEventListener('click', startChallenge);
     dailyBtn.addEventListener('click', startDaily);
-    userSaveBtn.addEventListener('click', saveUserName);
-    userSkipBtn.addEventListener('click', () => { userModal.classList.add('hidden'); inputFieldEl.focus(); });
-    userBadge.addEventListener('click', () => { userNameInput.value = currentUserId(); promptForUser(); });
+    authLoginBtn.addEventListener('click', submitAuth);
+    authRegisterBtn.addEventListener('click', () => showAuthModal('register'));
+    authGuestBtn.addEventListener('click', continueAsGuest);
+    userBadge.addEventListener('click', () => {
+        if (currentUserId()) { if (confirm('Log out and switch user?')) logout(); }
+        else showAuthModal('login');
+    });
 
     // Badges modal + sound toggle
     document.getElementById('badges-btn').addEventListener('click', () => { renderBadges(); badgesModal.classList.remove('hidden'); });
@@ -2037,8 +2160,17 @@ document.addEventListener('DOMContentLoaded', () => {
     loadLesson(gameConfig.startLessonIndex || 0);
     updateUserBadge();
     updateSoundBtn();
-    if (!currentUserId()) promptForUser();
-    loadProgress();
+    // Session restore: a saved token keeps the user logged in across reloads.
+    (async () => {
+        let guestFlag = false;
+        try { guestFlag = localStorage.getItem('typing.guest') === '1'; } catch (e) {}
+        if (authToken()) {
+            try { await api('/api/me'); } catch (e) { /* offline blip or expired; loadProgress handles 401 */ }
+        } else if (!guestFlag) {
+            showAuthModal('login');
+        }
+        loadProgress();
+    })();
     setTimeout(() => { const g = pick(BUDDY_LINES.greet); buddySay(g, 5000); speak(g); }, 900);
     console.log('Typing trainer initialized.');
 });

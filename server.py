@@ -11,15 +11,18 @@ Run:  python3 server.py            (defaults to 127.0.0.1:7865)
 Env:  TYPING_HOST, TYPING_PORT, OLLAMA_URL, TYPING_COACH_MODEL
 """
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import sqlite3
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -30,7 +33,7 @@ STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "typing.db"
 
-HOST = os.environ.get("TYPING_HOST", "127.0.0.1")
+HOST = os.environ.get("TYPING_HOST", "0.0.0.0")
 PORT = int(os.environ.get("TYPING_PORT", "7788"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 COACH_MODEL = os.environ.get("TYPING_COACH_MODEL", "gemma4:latest")
@@ -95,6 +98,20 @@ def init_db() -> None:
                 done        INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (user_id, day)
             );
+
+            CREATE TABLE IF NOT EXISTS users (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                username   TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                pass_hash  TEXT NOT NULL,
+                salt       TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS auth_tokens (
+                token      TEXT PRIMARY KEY,
+                user_id    INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
             """
         )
         # Lightweight migration: add error-tracking column if missing.
@@ -112,6 +129,50 @@ init_db()
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# --------------------------------------------------------------------------
+# Auth: password hashing + session tokens
+# --------------------------------------------------------------------------
+
+def hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
+    """Return (hash_hex, salt_hex) using PBKDF2-HMAC-SHA256."""
+    if salt is None:
+        salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 120_000)
+    return dk.hex(), salt
+
+
+def verify_password(password: str, stored_hash: str, salt_hex: str) -> bool:
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 120_000)
+    return hmac.compare_digest(dk.hex(), stored_hash)
+
+
+def create_session(user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
+    with db() as conn:
+        conn.execute("INSERT INTO auth_tokens (token, user_id) VALUES (?, ?)", (token, user_id))
+    return token
+
+
+def resolve_token(token: str | None) -> str | None:
+    """Map a session token to its username, or None if invalid/expired."""
+    if not token:
+        return None
+    with db() as conn:
+        row = conn.execute(
+            "SELECT u.username FROM auth_tokens s JOIN users u ON u.id = s.user_id WHERE s.token = ?",
+            (token,),
+        ).fetchone()
+    return row["username"] if row else None
+
+
+def current_user(x_token: str | None = Header(default=None)) -> str:
+    """FastAPI dependency: require a valid session token, return the username."""
+    username = resolve_token(x_token)
+    if not username:
+        raise HTTPException(status_code=401, detail="Not logged in.")
+    return username
 
 
 def compute_streak(conn: sqlite3.Connection, user_id: str) -> int:
@@ -246,7 +307,6 @@ def ollama_chat(messages: list, timeout: int = 120) -> str:
 # --------------------------------------------------------------------------
 
 class SessionIn(BaseModel):
-    user: str = Field(..., min_length=1, max_length=64)
     lesson_index: int = Field(..., ge=-1)  # -1 = Gemma Challenge
     lesson_title: str = Field("", max_length=200)
     wpm: int = Field(0, ge=0, le=1000)
@@ -258,7 +318,17 @@ class SessionIn(BaseModel):
 
 
 class CoachIn(BaseModel):
-    user: str = Field(..., min_length=1, max_length=64)
+    pass  # user is derived from the auth token
+
+
+class RegisterIn(BaseModel):
+    username: str = Field(..., min_length=3, max_length=32)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class LoginIn(BaseModel):
+    username: str = Field(..., min_length=1, max_length=32)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 # --------------------------------------------------------------------------
@@ -288,13 +358,61 @@ def health():
     }
 
 
+@app.post("/api/register")
+def register(body: RegisterIn):
+    username = body.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Username is required.")
+    pass_hash, salt = hash_password(body.password)
+    with db() as conn:
+        exists = conn.execute(
+            "SELECT id FROM users WHERE username = ? COLLATE NOCASE", (username,)
+        ).fetchone()
+        if exists:
+            raise HTTPException(status_code=409, detail="That username is already taken.")
+        cur = conn.execute(
+            "INSERT INTO users (username, pass_hash, salt) VALUES (?, ?, ?)",
+            (username, pass_hash, salt),
+        )
+        user_id = cur.lastrowid
+    token = create_session(user_id)
+    return {"ok": True, "user": username, "token": token}
+
+
+@app.post("/api/login")
+def login(body: LoginIn):
+    username = body.username.strip()
+    with db() as conn:
+        row = conn.execute(
+            "SELECT id, pass_hash, salt FROM users WHERE username = ? COLLATE NOCASE",
+            (username,),
+        ).fetchone()
+    if not row or not verify_password(body.password, row["pass_hash"], row["salt"]):
+        raise HTTPException(status_code=401, detail="Incorrect username or password.")
+    token = create_session(row["id"])
+    return {"ok": True, "user": username, "token": token}
+
+
+@app.post("/api/logout")
+def logout(x_token: str | None = Header(default=None)):
+    if x_token:
+        with db() as conn:
+            conn.execute("DELETE FROM auth_tokens WHERE token = ?", (x_token,))
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(user: str = Depends(current_user)):
+    return {"ok": True, "user": user}
+
+
 @app.get("/api/progress")
-def progress(user: str):
+def progress(user: str = Depends(current_user)):
     return build_progress(user)
 
 
 @app.post("/api/sessions")
-def record_session(body: SessionIn):
+def record_session(body: SessionIn, user: str = Depends(current_user)):
     errors_json = json.dumps({
         "chars": body.error_chars or {},
         "words": body.error_words or [],
@@ -305,7 +423,7 @@ def record_session(body: SessionIn):
             "accuracy, passed, duration_s, errors_json) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                body.user,
+                user,
                 body.lesson_index,
                 body.lesson_title,
                 body.wpm,
@@ -330,15 +448,15 @@ def record_session(body: SessionIn):
                 passed        = passed OR excluded.passed,
                 updated_at    = excluded.updated_at
             """,
-            (body.user, body.lesson_index, body.wpm, body.accuracy,
+            (user, body.lesson_index, body.wpm, body.accuracy,
              int(body.passed), now_iso()),
         )
-    return {"ok": True, "progress": build_progress(body.user)}
+    return {"ok": True, "progress": build_progress(user)}
 
 
 @app.post("/api/coach")
-def coach(body: CoachIn):
-    progress_data = build_progress(body.user)
+def coach(body: CoachIn, user: str = Depends(current_user)):
+    progress_data = build_progress(user)
     if progress_data["total_sessions"] == 0:
         raise HTTPException(
             status_code=400,
@@ -415,9 +533,9 @@ def _fallback_challenge(progress: dict, weak: dict) -> dict:
 
 
 @app.post("/api/challenge")
-def challenge(body: CoachIn):
-    progress = build_progress(body.user)
-    weak = weak_profile(body.user)
+def challenge(body: CoachIn, user: str = Depends(current_user)):
+    progress = build_progress(user)
+    weak = weak_profile(user)
     level = progress["level"]
     base = progress["best_wpm"] or 20
 
@@ -490,17 +608,17 @@ def _today() -> str:
 
 
 @app.post("/api/daily")
-def daily(body: CoachIn):
+def daily(body: CoachIn, user: str = Depends(current_user)):
     today = _today()
     with db() as conn:
         row = conn.execute(
             "SELECT title, text, target_wpm, target_acc, done FROM daily WHERE user_id = ? AND day = ?",
-            (body.user, today),
+            (user, today),
         ).fetchone()
         if row:
             return {"challenge": dict(row), "cached": True, "day": today}
 
-    progress = build_progress(body.user)
+    progress = build_progress(user)
     base = progress["best_wpm"] or 15
     prompt = (
         "Create ONE fun daily typing challenge for a kid's jungle typing game.\n"
@@ -537,7 +655,7 @@ def daily(body: CoachIn):
         conn.execute(
             "INSERT OR REPLACE INTO daily (user_id, day, title, text, target_wpm, target_acc, done) "
             "VALUES (?, ?, ?, ?, ?, ?, 0)",
-            (body.user, today, title, text, target_wpm, target_acc),
+            (user, today, title, text, target_wpm, target_acc),
         )
     return {
         "challenge": {"title": title, "text": text, "target_wpm": target_wpm, "target_acc": target_acc, "done": 0},
@@ -547,11 +665,11 @@ def daily(body: CoachIn):
 
 
 @app.post("/api/daily/complete")
-def daily_complete(body: CoachIn):
+def daily_complete(body: CoachIn, user: str = Depends(current_user)):
     with db() as conn:
         conn.execute(
             "UPDATE daily SET done = 1 WHERE user_id = ? AND day = ?",
-            (body.user, _today()),
+            (user, _today()),
         )
     return {"ok": True}
 
