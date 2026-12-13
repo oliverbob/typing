@@ -707,6 +707,24 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
     #combo-display.pulse { animation: combo-pulse 0.4s ease; }
     @keyframes combo-pulse { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
 
+    #race-track {
+        width: 100%; max-width: 950px; margin: 0 auto 0.6rem;
+        background-color: #21252b; border-radius: 8px; padding: 8px 14px;
+        box-sizing: border-box;
+    }
+    .race-lane { position: relative; height: 2.1em; margin: 3px 0; }
+    .race-tag {
+        position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+        font-size: 0.62rem; letter-spacing: 1px; opacity: 0.45; font-family: var(--font-mono);
+    }
+    .race-runner {
+        position: absolute; top: 50%; left: 2%; transform: translate(-50%, -50%);
+        font-size: 1.5em; transition: left 0.12s linear; line-height: 1;
+    }
+    .race-runner.ghost { filter: saturate(0.7); }
+    .race-runner.ahead { filter: drop-shadow(0 0 6px var(--correct-color)); }
+    .race-finish { position: absolute; right: 1%; top: 50%; transform: translateY(-50%); font-size: 1.3em; }
+
     #results-stars { font-size: 2.2rem; letter-spacing: 0.3rem; margin: 0.3rem 0; min-height: 2.4rem; }
     #results-stars .star-earned { color: #e5c07b; text-shadow: 0 0 12px rgba(229, 192, 123, 0.6); }
     #results-stars .star-empty { color: #3b4048; }
@@ -798,6 +816,18 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
             <div><span id="wpm">0</span> WPM</div>
             <div><span id="accuracy">100</span>% ACC</div>
             <div id="combo-display" class="hidden"><span id="combo-count">0</span> <i class="fas fa-fire"></i> COMBO</div>
+        </div>
+        <div id="race-track" class="hidden">
+            <div class="race-lane">
+                <span class="race-tag">BO</span>
+                <span class="race-runner" id="runner-player">🐗</span>
+                <span class="race-finish">🏁</span>
+            </div>
+            <div class="race-lane">
+                <span class="race-tag">CHEETAH</span>
+                <span class="race-runner ghost" id="runner-ghost">🐆</span>
+                <span class="race-finish">🏁</span>
+            </div>
         </div>
         <div id="text-display"></div>
         <input type="text" id="input-field" autofocus>
@@ -1207,12 +1237,14 @@ document.addEventListener('DOMContentLoaded', () => {
         renderText();
         resultsModal.classList.add('hidden');
         updateProgressPie(0);
+        startRace(lesson);
     }
 
     function loadLesson(lessonIndex) {
         state.currentLessonIndex = lessonIndex;
         if (lessonIndex >= lessons.length) {
             state.activeLesson = null;
+            hideRace();
             lessonTitleEl.textContent = "Course Complete!";
             textDisplayEl.innerHTML = "Congratulations! You have finished all lessons.";
             lessonTargetsEl.innerHTML = "";
@@ -1243,6 +1275,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!state.isTestRunning && inputFieldEl.value.length > 0) { state.isTestRunning = true; state.startTime = new Date(); sessionStartMs = Date.now(); comboCount = 0; prevInputLen = 0; }
         const newVal = inputFieldEl.value;
         state.input = newVal; renderText(); updateStats();
+        updatePlayerRunner();
         // Combo tracking: consecutive correct keystrokes
         if (newVal.length > prevInputLen) {
             const idx = prevInputLen;
@@ -1283,6 +1316,66 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         buddySay(`🔥 Combo x${comboCount}! Roaring streak!`, 1800);
         confettiBurst(24);
+    }
+
+    // ---- Cheetah Race: Bo vs. a ghost running at target pace ----
+    const raceTrack = document.getElementById('race-track');
+    const runnerPlayer = document.getElementById('runner-player');
+    const runnerGhost = document.getElementById('runner-ghost');
+    let raceInterval = null;
+    let raceActive = false;
+    let raceTotal = 0;
+    let raceTargetCps = 0;
+    let raceStart = null;
+
+    function startRace(lesson) {
+        if (!raceTrack) return;
+        raceTotal = lesson.text.length;
+        raceTargetCps = (lesson.targetWpm * 5) / 60; // chars per second at target
+        raceStart = null;
+        raceActive = true;
+        raceTrack.classList.remove('hidden');
+        if (runnerPlayer) runnerPlayer.style.left = '2%';
+        if (runnerGhost) { runnerGhost.style.left = '2%'; runnerGhost.classList.remove('ahead'); }
+        clearInterval(raceInterval);
+        raceInterval = setInterval(updateGhostRunner, 100);
+    }
+
+    function updatePlayerRunner() {
+        if (!raceActive || !raceTotal || !runnerPlayer) return;
+        if (raceStart === null) raceStart = Date.now();
+        const pct = Math.min(100, (state.input.length / raceTotal) * 100);
+        runnerPlayer.style.left = (2 + pct * 0.88) + '%';
+        updateRaceMood();
+    }
+
+    function updateGhostRunner() {
+        if (!raceActive || !raceTotal || !runnerGhost) return;
+        if (raceStart === null) return; // hasn't started typing yet
+        const elapsed = (Date.now() - raceStart) / 1000;
+        const chars = raceTargetCps * elapsed;
+        const pct = Math.min(100, (chars / raceTotal) * 100);
+        runnerGhost.style.left = (2 + pct * 0.88) + '%';
+        updateRaceMood();
+    }
+
+    function updateRaceMood() {
+        if (!runnerPlayer || !runnerGhost) return;
+        const playerPct = raceTotal ? (state.input.length / raceTotal) : 0;
+        const ghostLeft = parseFloat(runnerGhost.style.left) || 2;
+        const playerLeft = parseFloat(runnerPlayer.style.left) || 2;
+        runnerPlayer.classList.toggle('ahead', playerLeft >= ghostLeft);
+        runnerGhost.classList.toggle('ahead', ghostLeft > playerLeft);
+    }
+
+    function endRace() {
+        raceActive = false;
+        clearInterval(raceInterval);
+    }
+
+    function hideRace() {
+        endRace();
+        if (raceTrack) raceTrack.classList.add('hidden');
     }
 
     function updateStats() {
@@ -1348,6 +1441,7 @@ document.addEventListener('DOMContentLoaded', () => {
             buddyEncourage();
             playFailSound();
         }
+        endRace();
         resultsModal.classList.remove('hidden');
         recordSession(finalWpm, finalAcc, passed);
     }
