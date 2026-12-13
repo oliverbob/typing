@@ -798,6 +798,52 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         border-top: 10px solid #c678dd;
     }
 
+    /* ---- Progress & History side drawer ---- */
+    #history-tab {
+        position: fixed; left: 0; top: 50%; transform: translateY(-50%);
+        z-index: 1200; display: flex; flex-direction: column; align-items: center; gap: 6px;
+        background-color: var(--main-color); color: #21252b; border: none;
+        border-radius: 0 12px 12px 0; padding: 14px 9px; cursor: pointer;
+        box-shadow: 2px 2px 12px rgba(0,0,0,0.35); font-family: var(--font-body);
+        transition: background 0.2s, padding 0.2s;
+    }
+    #history-tab:hover { background-color: #7cc0f5; padding-right: 14px; }
+    #history-tab i { font-size: 1.1rem; }
+    #history-tab span { writing-mode: vertical-rl; text-orientation: mixed; font-size: 0.72rem; font-weight: 600; letter-spacing: 1px; }
+    #history-drawer {
+        position: fixed; left: 0; top: 0; bottom: 0; width: 320px; max-width: 86vw;
+        background-color: #21252b; border-right: 2px solid var(--main-color);
+        box-shadow: 4px 0 24px rgba(0,0,0,0.55); z-index: 1201;
+        display: flex; flex-direction: column; padding: 16px; box-sizing: border-box;
+        transform: translateX(0); transition: transform 0.3s ease;
+    }
+    #history-drawer.closed { transform: translateX(-105%); }
+    .history-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .history-head > span { font-weight: 600; color: var(--main-color); font-size: 1.05rem; }
+    .history-head > span i { margin-right: 6px; }
+    #history-close { background: none; border: none; color: var(--text-color); cursor: pointer; font-size: 1.1rem; padding: 4px; }
+    #history-close:hover { color: var(--error-color); }
+    #history-level-row { margin-bottom: 14px; }
+    #history-level-badge {
+        display: inline-flex; align-items: center; gap: 7px;
+        background: rgba(97,175,239,0.12); border: 1px solid rgba(97,175,239,0.4);
+        border-radius: 16px; padding: 5px 14px; font-size: 0.9rem; font-weight: 600; color: var(--main-color);
+    }
+    .history-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+    .hstat { background: #2b3038; border-radius: 8px; padding: 9px 10px; text-align: center; }
+    .hstat span { display: block; font-size: 1.25rem; font-weight: 700; color: var(--correct-color); font-family: var(--font-mono); }
+    .hstat small { font-size: 0.68rem; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.5px; }
+    .history-section-title { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; opacity: 0.6; margin-bottom: 8px; }
+    #history-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; padding-right: 4px; }
+    .history-item { background: #2b3038; border-radius: 8px; padding: 8px 10px; font-size: 0.85rem; }
+    .history-item .hi-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+    .history-item .hi-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .history-item .hi-badge { flex: 0 0 auto; font-weight: 700; }
+    .history-item .hi-badge.pass { color: var(--correct-color); }
+    .history-item .hi-badge.fail { color: var(--error-color); }
+    .history-item .hi-meta { font-size: 0.74rem; opacity: 0.7; margin-top: 3px; display: flex; justify-content: space-between; }
+    .history-empty { opacity: 0.6; font-size: 0.85rem; padding: 8px 2px; }
+
     /* ---- Learn mode: step-by-step per-key curriculum ---- */
     #learn-btn { background-color: #3a4a5c; }
     #learn-btn:hover { background-color: #46596e; transform: scale(1.05); }
@@ -887,22 +933,26 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 <body>
     <div class="container">
         <div id="app-brand"><span class="brand-mark">✦</span> Ginto Typingmaster</div>
-        <div id="side-widgets">
-            <div id="analog-clock">
-                <div id="hour-hand" class="clock-hand"></div>
-                <div id="minute-hand" class="clock-hand"></div>
-                <div id="second-hand" class="clock-hand"></div>
+        <button id="history-tab" title="Show progress & history" aria-label="Toggle history panel">
+            <i class="fas fa-chart-line"></i><span>History</span>
+        </button>
+        <aside id="history-drawer" class="closed" aria-label="Progress and history">
+            <div class="history-head">
+                <span><i class="fas fa-chart-line"></i>Progress &amp; History</span>
+                <button id="history-close" title="Close" aria-label="Close history"><i class="fas fa-times"></i></button>
             </div>
-            <div id="progress-pie-chart">
-                <span id="progress-pie-text">0%</span>
+            <div id="history-level-row">
+                <span id="history-level-badge"><i id="history-level-icon" class="fas fa-seedling"></i> <span id="history-level-name">Novice</span></span>
             </div>
-            <div id="progress-widget" class="side-card" title="Your saved progress (SQLite)">
-                <div class="side-card-row"><span>Streak</span><b id="pw-streak">0d</b></div>
-                <div class="side-card-row"><span>Best</span><b id="pw-best">—</b></div>
-                <div class="side-card-row"><span>Passed</span><b id="pw-passed">0</b></div>
-                <div class="side-card-row"><span>Practice</span><b id="pw-time">0m</b></div>
+            <div class="history-stats">
+                <div class="hstat"><span id="pw-streak">0d</span><small>Streak</small></div>
+                <div class="hstat"><span id="pw-best">—</span><small>Best</small></div>
+                <div class="hstat"><span id="pw-passed">0</span><small>Passed</small></div>
+                <div class="hstat"><span id="pw-time">0m</span><small>Practice</small></div>
             </div>
-        </div>
+            <div class="history-section-title">Recent Missions</div>
+            <div id="history-list"><div class="history-empty">No missions yet — start typing!</div></div>
+        </aside>
 
         <div id="lesson-info">
             <h2 id="lesson-title"></h2>
@@ -1180,6 +1230,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const pwBest = document.getElementById('pw-best');
     const pwPassed = document.getElementById('pw-passed');
     const pwTime = document.getElementById('pw-time');
+    const historyTab = document.getElementById('history-tab');
+    const historyDrawer = document.getElementById('history-drawer');
+    const historyClose = document.getElementById('history-close');
+    const historyList = document.getElementById('history-list');
+    const historyLevelName = document.getElementById('history-level-name');
+    const historyLevelIcon = document.getElementById('history-level-icon');
     const challengeBtn = document.getElementById('challenge-btn');
     const levelNameEl = document.getElementById('level-name');
     const levelIconEl = document.getElementById('level-icon');
@@ -1717,6 +1773,15 @@ document.addEventListener('DOMContentLoaded', () => {
         p.total_practice_seconds += durationS;
         p.best_wpm = Math.max(p.best_wpm || 0, wpm);
         p.today = new Date().toISOString().slice(0, 10);
+        // Keep a recent-history mirror (used for guests/offline; server is source of truth when logged in).
+        if (!Array.isArray(p.recent)) p.recent = [];
+        p.recent.unshift({
+            lesson_index: lessonIndex,
+            lesson_title: lesson ? lesson.title : '',
+            wpm, accuracy, passed: passed ? 1 : 0,
+            created_at: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        });
+        p.recent = p.recent.slice(0, 20);
         saveLocalProgress(p);
         renderProgress(p);
         // Personal-best celebration (regular lessons only, not first attempt)
@@ -1813,6 +1878,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             lastLevelName = lvl.name;
         }
+        // Mirror level into the history drawer + render recent mission history.
+        if (lvl && historyLevelName) {
+            historyLevelName.textContent = lvl.name;
+            if (historyLevelIcon) historyLevelIcon.className = 'fas ' + lvl.icon;
+        }
+        renderHistory(p.recent);
         // Mark passed lessons in the target line (skip challenges).
         const lesson = state.activeLesson || lessons[state.currentLessonIndex];
         if (lesson && !lesson.isChallenge) {
@@ -1821,6 +1892,34 @@ document.addEventListener('DOMContentLoaded', () => {
             lessonTargetsEl.innerHTML = `Targets: <b>${eff.wpm} WPM</b> | <b>${eff.acc}% ACC</b>` +
                 (entry && entry.passed ? ' &nbsp;<span class="passed-mark"><i class="fas fa-check"></i> Passed</span>' : '');
         }
+    }
+
+    function renderHistory(recent) {
+        if (!historyList) return;
+        if (!recent || !recent.length) {
+            historyList.innerHTML = '<div class="history-empty">No missions yet — start typing!</div>';
+            return;
+        }
+        historyList.innerHTML = recent.map(r => {
+            let title = r.lesson_title;
+            if (!title) {
+                const i = r.lesson_index;
+                title = i >= 0 ? ('Mission ' + (i + 1)) : (i === -1 ? 'Challenge' : (i === -2 ? 'Daily' : 'Learn step'));
+            }
+            const wpm = r.wpm || 0;
+            const acc = Math.round(r.accuracy || 0);
+            const passed = !!r.passed;
+            let when = '';
+            if (r.created_at) when = String(r.created_at).replace('T', ' ').slice(0, 16);
+            const esc = String(title).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+            return `<div class="history-item">
+                <div class="hi-top">
+                    <span class="hi-title" title="${esc}">${esc}</span>
+                    <span class="hi-badge ${passed ? 'pass' : 'fail'}">${passed ? '✓' : '✗'}</span>
+                </div>
+                <div class="hi-meta"><span>${wpm} WPM · ${acc}%</span><span>${when}</span></div>
+            </div>`;
+        }).join('');
     }
 
     async function loadProgress() {
@@ -2583,6 +2682,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // Difficulty picker
     document.querySelectorAll('.diff-opt').forEach(b => b.addEventListener('click', () => setDifficulty(b.dataset.diff)));
     updateDifficultyUI();
+
+    // History drawer toggle
+    function setHistoryOpen(open) {
+        if (!historyDrawer) return;
+        historyDrawer.classList.toggle('closed', !open);
+    }
+    if (historyTab) historyTab.addEventListener('click', () => setHistoryOpen(historyDrawer.classList.contains('closed')));
+    if (historyClose) historyClose.addEventListener('click', () => setHistoryOpen(false));
+    if (window.innerWidth >= 1400) setHistoryOpen(true);
 
     const initAudioOnce = () => { initAudioContext(); document.removeEventListener('click', initAudioOnce); document.removeEventListener('keydown', initAudioOnce); };
     document.addEventListener('click', initAudioOnce);

@@ -270,7 +270,7 @@ def build_progress(user_id: str) -> dict:
         recent = conn.execute(
             "SELECT lesson_index, lesson_title, wpm, accuracy, passed, "
             "duration_s, created_at FROM sessions "
-            "WHERE user_id = ? ORDER BY id DESC LIMIT 8",
+            "WHERE user_id = ? ORDER BY id DESC LIMIT 20",
             (user_id,),
         ).fetchall()
         streak = compute_streak(conn, user_id)
@@ -683,7 +683,7 @@ def daily_complete(body: CoachIn, user: str = Depends(current_user)):
 # --------------------------------------------------------------------------
 
 SAY_CACHE_DIR = DATA_DIR / "say_cache"
-PIPER_MODEL = DATA_DIR / "voices" / "en_US-libritts-high.onnx"
+PIPER_MODEL = DATA_DIR / "voices" / "en_US-ryan-high.onnx"
 
 _piper_voice = None
 _piper_tried = False
@@ -722,9 +722,12 @@ def _get_piper_voice():
 def _piper_synth(text):
     import io
     import wave
+    from piper_tts.config import SynthesisConfig
+    # Slightly brisk pacing reads as energetic / adventurous delivery.
+    cfg = SynthesisConfig(length_scale=0.94)
     buf = io.BytesIO()
     with _synth_lock, wave.open(buf, "wb") as wf:
-        _piper_voice.synthesize_wav(text, wf)
+        _piper_voice.synthesize_wav(text, wf, cfg)
     buf.seek(0)
     return buf.getvalue()
 
@@ -752,7 +755,7 @@ def say(body: SayIn):
         raise HTTPException(status_code=400, detail="No text to speak.")
     # Engine-tagged cache key: bump TTS_ENGINE whenever the voice changes so
     # stale audio from a previous engine is never served again.
-    TTS_ENGINE = "piper-v1"
+    TTS_ENGINE = "ryan-v1"
     key = hashlib.sha1(f"{TTS_ENGINE}|{text}|{body.voice}|{body.speed}".encode()).hexdigest()[:20]
     SAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     out = SAY_CACHE_DIR / f"{key}.wav"
