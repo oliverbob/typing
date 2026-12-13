@@ -750,7 +750,10 @@ def say(body: SayIn):
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="No text to speak.")
-    key = hashlib.sha1(f"{text}|{body.voice}|{body.speed}".encode()).hexdigest()[:20]
+    # Engine-tagged cache key: bump TTS_ENGINE whenever the voice changes so
+    # stale audio from a previous engine is never served again.
+    TTS_ENGINE = "piper-v1"
+    key = hashlib.sha1(f"{TTS_ENGINE}|{text}|{body.voice}|{body.speed}".encode()).hexdigest()[:20]
     SAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     out = SAY_CACHE_DIR / f"{key}.wav"
     if not out.exists():
