@@ -86,6 +86,10 @@ def init_db() -> None:
             );
             """
         )
+        # Lightweight migration: add error-tracking column if missing.
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
+        if "errors_json" not in cols:
+            conn.execute("ALTER TABLE sessions ADD COLUMN errors_json TEXT NOT NULL DEFAULT '[]'")
 
 
 init_db()
@@ -122,6 +126,59 @@ def compute_streak(conn: sqlite3.Connection, user_id: str) -> int:
     return streak
 
 
+LEVELS = [
+    (70, "Master", "fa-crown"),
+    (55, "Expert", "fa-gem"),
+    (40, "Typist", "fa-bolt"),
+    (25, "Apprentice", "fa-feather"),
+    (0, "Novice", "fa-seedling"),
+]
+
+
+def compute_level(best_wpm: float, accuracy: float, streak: int) -> dict:
+    """Map raw stats to a fun rank + the next milestone to chase."""
+    for threshold, name, icon in LEVELS:
+        if best_wpm >= threshold:
+            break
+    # next milestone = the first threshold above current wpm
+    next_wpm = next((t for t, _, _ in sorted(LEVELS, reverse=True) if t > best_wpm), None)
+    return {
+        "name": name,
+        "icon": icon,
+        "best_wpm": round(best_wpm),
+        "accuracy": round(accuracy, 1),
+        "streak": streak,
+        "next_wpm": next_wpm,
+    }
+
+
+def weak_profile(user_id: str, max_sessions: int = 25) -> dict:
+    """Aggregate missed characters/words across recent sessions for Gemma."""
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT errors_json FROM sessions WHERE user_id = ? "
+            "ORDER BY id DESC LIMIT ?",
+            (user_id, max_sessions),
+        ).fetchall()
+    char_counts: dict = {}
+    word_counts: dict = {}
+    for r in rows:
+        try:
+            data = json.loads(r["errors_json"] or "{}")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for c, n in (data.get("chars") or {}).items():
+            char_counts[c] = char_counts.get(c, 0) + int(n)
+        for w, n in (data.get("words") or {}).items():
+            word_counts[w] = word_counts.get(w, 0) + int(n)
+    top_chars = sorted(char_counts.items(), key=lambda kv: -kv[1])[:10]
+    top_words = sorted(word_counts.items(), key=lambda kv: -kv[1])[:8]
+    return {
+        "chars": {c: n for c, n in top_chars},
+        "words": {w: n for w, n in top_words},
+    }
+
+
 def build_progress(user_id: str) -> dict:
     with db() as conn:
         per_lesson = conn.execute(
@@ -144,6 +201,7 @@ def build_progress(user_id: str) -> dict:
         ).fetchall()
         streak = compute_streak(conn, user_id)
 
+    level = compute_level(totals["best_wpm"], totals["best_acc"], streak)
     return {
         "user": user_id,
         "streak_days": streak,
@@ -151,9 +209,10 @@ def build_progress(user_id: str) -> dict:
         "total_practice_seconds": round(totals["secs"], 1),
         "best_wpm": totals["best_wpm"],
         "best_accuracy": round(totals["best_acc"], 1),
-        "lessons_passed": sum(1 for r in per_lesson if r["passed"]),
+        "lessons_passed": sum(1 for r in per_lesson if r["passed"] and r["lesson_index"] >= 0),
         "per_lesson": [dict(r) for r in per_lesson],
         "recent": [dict(r) for r in recent],
+        "level": level,
     }
 
 
@@ -177,12 +236,14 @@ def ollama_chat(messages: list, timeout: int = 120) -> str:
 
 class SessionIn(BaseModel):
     user: str = Field(..., min_length=1, max_length=64)
-    lesson_index: int = Field(..., ge=0)
+    lesson_index: int = Field(..., ge=-1)  # -1 = Gemma Challenge
     lesson_title: str = Field("", max_length=200)
     wpm: int = Field(0, ge=0, le=1000)
     accuracy: float = Field(0, ge=0, le=100)
     passed: bool = False
     duration_s: float = Field(0, ge=0, le=86400)
+    error_chars: dict = Field(default_factory=dict)
+    error_words: list = Field(default_factory=list)
 
 
 class CoachIn(BaseModel):
@@ -223,10 +284,15 @@ def progress(user: str):
 
 @app.post("/api/sessions")
 def record_session(body: SessionIn):
+    errors_json = json.dumps({
+        "chars": body.error_chars or {},
+        "words": body.error_words or [],
+    })
     with db() as conn:
         conn.execute(
             "INSERT INTO sessions (user_id, lesson_index, lesson_title, wpm, "
-            "accuracy, passed, duration_s) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "accuracy, passed, duration_s, errors_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 body.user,
                 body.lesson_index,
@@ -235,6 +301,7 @@ def record_session(body: SessionIn):
                 body.accuracy,
                 int(body.passed),
                 body.duration_s,
+                errors_json,
             ),
         )
         conn.execute(
@@ -304,6 +371,95 @@ def coach(body: CoachIn):
     if not reply:
         raise HTTPException(status_code=502, detail="Coach model returned no text.")
     return {"coach": COACH_MODEL, "tips": reply}
+
+
+def _extract_json(text: str):
+    """Pull the first JSON object out of an LLM reply (tolerates code fences)."""
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError("no JSON object found")
+    return json.loads(text[start:end + 1])
+
+
+def _fallback_challenge(progress: dict, weak: dict) -> dict:
+    """Deterministic challenge used if the model output is unusable."""
+    base = progress["best_wpm"] or 20
+    keys = "".join(sorted(weak["chars"].keys()))[:8] or "asdfjkl;"
+    words = list(weak["words"].keys())[:4]
+    filler = " ".join(words) if words else "the quick brown fox jumps"
+    text = f"{filler}. {filler}. " * 2
+    return {
+        "title": "Gemma Challenge",
+        "text": text.strip(),
+        "target_wpm": max(10, base + 5),
+        "target_acc": 95,
+        "difficulty": "medium",
+        "note": f"Focus on your tricky keys: {keys}",
+    }
+
+
+@app.post("/api/challenge")
+def challenge(body: CoachIn):
+    progress = build_progress(body.user)
+    weak = weak_profile(body.user)
+    level = progress["level"]
+    base = progress["best_wpm"] or 20
+
+    weak_keys = ", ".join(f"'{c}'" for c in weak["chars"]) or "none yet"
+    weak_words = ", ".join(weak["words"]) or "none yet"
+
+    prompt = (
+        "You are a typing-game difficulty director. Create ONE practice challenge.\n\n"
+        f"Student rank: {level['name']} (best {base} WPM, "
+        f"{round(progress['best_accuracy'])}% accuracy, {progress['streak_days']}-day streak).\n"
+        f"Most-missed keys: {weak_keys}.\n"
+        f"Most-missed words: {weak_words}.\n\n"
+        "Write a short passage (25-45 words) that naturally repeats the most-missed "
+        "keys/words and is slightly harder than the student's current level. It must be "
+        "typeable plain text (no markdown, no quotes-around-whole-passage). Then set a "
+        "realistic speed target a little above their best, and an accuracy target.\n\n"
+        "Respond with ONLY a valid JSON object, no code fences, exactly like:\n"
+        '{"title": "...", "text": "...", "target_wpm": 40, "target_acc": 95, '
+        '"difficulty": "medium", "note": "one short encouraging line"}'
+    )
+
+    try:
+        raw = ollama_chat(
+            [
+                {"role": "system", "content": "You output only valid JSON. No prose."},
+                {"role": "user", "content": prompt},
+            ],
+            timeout=90,
+        )
+        data = _extract_json(raw)
+        text = str(data.get("text", "")).strip()
+        if not text or len(text) < 15:
+            raise ValueError("empty passage")
+        # Clamp targets to sane ranges so a bad model number can't break the game.
+        target_wpm = int(data.get("target_wpm", base + 5))
+        target_wpm = max(10, min(target_wpm, base + 30))
+        target_acc = int(data.get("target_acc", 95))
+        target_acc = max(80, min(target_acc, 99))
+        difficulty = str(data.get("difficulty", "medium")).lower()
+        if difficulty not in ("easy", "medium", "hard"):
+            difficulty = "medium"
+        challenge_obj = {
+            "title": str(data.get("title", "Gemma Challenge")).strip()[:80] or "Gemma Challenge",
+            "text": text,
+            "target_wpm": target_wpm,
+            "target_acc": target_acc,
+            "difficulty": difficulty,
+            "note": str(data.get("note", "")).strip()[:160],
+        }
+    except Exception:  # noqa: BLE001 - any model/parse failure -> fallback
+        challenge_obj = _fallback_challenge(progress, weak)
+
+    return {"challenge": challenge_obj, "level": level, "coach": COACH_MODEL}
 
 
 if __name__ == "__main__":

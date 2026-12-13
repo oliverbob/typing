@@ -591,6 +591,101 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 
     .passed-mark { color: var(--correct-color); font-weight: 600; }
     .offline-note { color: var(--error-color); font-size: 0.8rem; opacity: 0.85; margin-top: 0.5rem; }
+
+    #level-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        margin-top: 0.5rem;
+        padding: 4px 14px;
+        border-radius: 16px;
+        background-color: rgba(97, 175, 239, 0.12);
+        border: 1px solid rgba(97, 175, 239, 0.35);
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--main-color);
+    }
+    #level-badge #level-next { opacity: 0.7; font-weight: 400; font-size: 0.78rem; }
+    #challenge-btn { background-color: #2f4a3a; }
+    #challenge-btn:hover { background-color: #3a5c48; transform: scale(1.05); }
+    #challenge-btn i { color: var(--correct-color); }
+    #challenge-btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+
+    /* ============ Jungle buddies: Roary & Bo, confetti, missions ============ */
+    #buddy-panel {
+        position: fixed;
+        right: 18px;
+        bottom: 14px;
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        z-index: 950;
+        font-size: 3rem;
+        line-height: 1;
+        filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
+        user-select: none;
+        cursor: pointer;
+    }
+    #buddy-panel .buddy { animation: buddy-bob 2.2s ease-in-out infinite; }
+    #buddy-hog { animation-delay: 0.5s; }
+    #buddy-panel.celebrating .buddy { animation: buddy-jump 0.65s ease-in-out infinite; }
+    #buddy-panel.celebrating #buddy-hog { animation-delay: 0.18s; }
+    #buddy-panel.sad .buddy { animation: buddy-wiggle 1.6s ease-in-out infinite; filter: saturate(0.6); }
+    @keyframes buddy-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+    @keyframes buddy-jump {
+        0%, 100% { transform: translateY(0) rotate(0deg); }
+        35% { transform: translateY(-22px) rotate(-10deg); }
+        70% { transform: translateY(-4px) rotate(8deg); }
+    }
+    @keyframes buddy-wiggle { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+
+    #buddy-speech {
+        position: absolute;
+        bottom: calc(100% + 12px);
+        right: 0;
+        max-width: 270px;
+        width: max-content;
+        background-color: #21252b;
+        border: 2px solid var(--main-color);
+        border-radius: 14px;
+        padding: 10px 14px;
+        font-size: 0.95rem;
+        font-family: var(--font-body);
+        color: var(--text-color);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+        animation: bubble-pop 0.25s ease;
+    }
+    #buddy-speech::after {
+        content: '';
+        position: absolute;
+        top: 100%;
+        right: 34px;
+        border: 9px solid transparent;
+        border-top-color: var(--main-color);
+    }
+    @keyframes bubble-pop { from { transform: scale(0.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+    #confetti-zone { position: fixed; inset: 0; pointer-events: none; z-index: 2500; overflow: hidden; }
+    .confetti-piece {
+        position: absolute;
+        top: -24px;
+        width: 10px;
+        height: 15px;
+        opacity: 0.95;
+        animation: confetti-fall linear forwards;
+    }
+    @keyframes confetti-fall {
+        to { transform: translateY(110vh) rotate(720deg); opacity: 0.6; }
+    }
+
+    .mission-content { border-color: var(--correct-color); max-width: 520px; width: 92%; }
+    .mission-badges { font-size: 3.4rem; margin-bottom: 0.4rem; }
+    .mission-badges .mission-buddy { display: inline-block; animation: buddy-bob 1.8s ease-in-out infinite; }
+    .mission-badges #mission-buddy-2 { animation-delay: 0.4s; }
+    .mission-content h2 { color: var(--correct-color); margin: 0.2rem 0 0.6rem; }
+    #mission-quest { font-size: 1.1rem; line-height: 1.55; opacity: 0.92; margin: 0 0 1rem; }
+    #mission-targets { font-weight: 600; color: var(--main-color); margin-bottom: 0.5rem; }
+    #mission-start-btn { background-color: var(--correct-color); }
     /* ============================================================================ */
     </style>
 </head>
@@ -616,6 +711,11 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         <div id="lesson-info">
             <h2 id="lesson-title"></h2>
             <div id="lesson-targets"></div>
+            <div id="level-badge" title="Your typing rank — Gemma scales challenges to it">
+                <i id="level-icon" class="fas fa-seedling"></i>
+                <span id="level-name">Novice</span>
+                <span id="level-next"></span>
+            </div>
         </div>
         <div class="stats">
             <div><span id="wpm">0</span> WPM</div>
@@ -631,6 +731,9 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
             <button id="restart-btn">Restart Lesson</button>
             <button id="coach-btn" title="Ask Gemma for personalized coaching tips">
                 <i class="fas fa-wand-magic-sparkles"></i> Coach
+            </button>
+            <button id="challenge-btn" title="Gemma generates a challenge tuned to your weak keys and level">
+                <i class="fas fa-bullseye"></i> Challenge
             </button>
         </div>
 
@@ -724,6 +827,27 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
             </div>
         </div>
 
+        <!-- Mission briefing shown between lessons -->
+        <div id="mission-modal" class="modal-overlay hidden">
+            <div class="modal-content mission-content">
+                <div class="mission-badges"><span class="mission-buddy" id="mission-buddy-1">🦁</span><span class="mission-buddy" id="mission-buddy-2">🐗</span></div>
+                <h2 id="mission-title">Mission 1</h2>
+                <p id="mission-quest"></p>
+                <div id="mission-targets"></div>
+                <div class="modal-buttons">
+                    <button id="mission-start-btn"><i class="fas fa-play"></i> Let's Go!</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Jungle buddies (Roary the lion & Bo the warthog) -->
+        <div id="buddy-panel" title="Roary & Bo">
+            <div id="buddy-speech" class="hidden"></div>
+            <div class="buddy" id="buddy-lion">🦁</div>
+            <div class="buddy" id="buddy-hog">🐗</div>
+        </div>
+        <div id="confetti-zone"></div>
+
     </div>
 
     <script>
@@ -777,6 +901,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const pwBest = document.getElementById('pw-best');
     const pwPassed = document.getElementById('pw-passed');
     const pwTime = document.getElementById('pw-time');
+    const challengeBtn = document.getElementById('challenge-btn');
+    const levelNameEl = document.getElementById('level-name');
+    const levelIconEl = document.getElementById('level-icon');
+    const levelNextEl = document.getElementById('level-next');
+    let lastLevelName = null;
 
     // API base: same-origin when served over http(s) (e.g. by server.py or a
     // web server); fall back to the local dev server when opened as a file.
@@ -784,7 +913,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let apiAvailable = true;
     let sessionStartMs = null;
 
-    let state = { currentLessonIndex: 0, text: "", input: "", startTime: null, isTestRunning: false };
+    let state = { currentLessonIndex: 0, text: "", input: "", startTime: null, isTestRunning: false, activeLesson: null };
     let isGamePaused = false;
     let audioContext;
     let isAudioInitialized = false;
@@ -883,19 +1012,40 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const lessons = [
-        { "title": "Lesson 1: The Home Row", "text": "asdf jkl; asdf jkl; a sad lad; a fall; ask a fad; adds a flash; a lass;", "targetWpm": 10, "targetAcc": 90 },
-        { "title": "Lesson 12: Alphabet Review", "text": "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.", "targetWpm": 25, "targetAcc": 98 },
-        { "title": "Lesson 36: Speed Test 1", "text": "The ability to type quickly and accurately is a valuable asset in today's digital world.", "targetWpm": 54, "targetAcc": 99 },
-        { "title": "Lesson 42: Home Row Drills", "text": "fall saves flask; half as safe; a dark badge; glad lads; asks a fad; a sad dash;", "targetWpm": 30, "targetAcc": 95 },
-        { "title": "Lesson 48: Top Row Reach", "text": "The quiet typist wrote precise words above the home row, keeping every finger in place.", "targetWpm": 35, "targetAcc": 95 },
-        { "title": "Lesson 53: Numbers & Symbols", "text": "Call 555-0198 before 9:30 AM on Jan 3, 2026 — order #42 costs $18.75 (not $81.75!).", "targetWpm": 30, "targetAcc": 92 },
-        { "title": "Lesson 61: Punctuation Flow", "text": "\"Where are you going?\" she asked. \"I'm fine,\" he said — slowly, with a small, tired smile.", "targetWpm": 35, "targetAcc": 93 },
-        { "title": "Lesson 70: Final Speed Test", "text": "Great typists blend speed with accuracy: steady rhythm, light touch, eyes on the text, and zero panic when a slip occurs.", "targetWpm": 45, "targetAcc": 96 }
+        { "title": "Mission 1: Home Row March", "quest": "Roary the lion needs to cross the savanna! Help him march across the home row keys — asdf and jkl — and reach the other side.", "text": "asdf jkl; asdf jkl; a sad lad; a fall; ask a fad; adds a flash; a lass;", "targetWpm": 10, "targetAcc": 90 },
+        { "title": "Mission 2: The Alphabet Trail", "quest": "Bo the warthog mislaid his alphabet snacks all along the trail! Type every letter of the jungle path to find them all.", "text": "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.", "targetWpm": 25, "targetAcc": 98 },
+        { "title": "Mission 3: Cheetah Speed Run", "quest": "Race the cheetah! Can you type as fast as the fastest land animal on the plains? Zoom, zoom!", "text": "The ability to type quickly and accurately is a valuable asset in today's digital world.", "targetWpm": 54, "targetAcc": 99 },
+        { "title": "Mission 4: Lily Pad Leaps", "quest": "Hop across the lily pads without sinking! Keep those paws bouncing on the home row.", "text": "fall saves flask; half as safe; a dark badge; glad lads; asks a fad; a sad dash;", "targetWpm": 30, "targetAcc": 95 },
+        { "title": "Mission 5: High Branch Reach", "quest": "The juiciest fruit grows on the high branches! Stretch your fingers up to the top row and pick it all.", "text": "The quiet typist wrote precise words above the home row, keeping every finger in place.", "targetWpm": 35, "targetAcc": 95 },
+        { "title": "Mission 6: Jungle Code Crackers", "quest": "Decode the meerkats' secret message! Numbers and symbols are the tricky codes of the jungle.", "text": "Call 555-0198 before 9:30 AM on Jan 3, 2026 — order #42 costs $18.75 (not $81.75!).", "targetWpm": 30, "targetAcc": 92 },
+        { "title": "Mission 7: Parrot Punctuation", "quest": "Pearl the parrot repeats everything but forgets the punctuation! Add the commas, quotes and question marks to her stories.", "text": "\"Where are you going?\" she asked. \"I'm fine,\" he said — slowly, with a small, tired smile.", "targetWpm": 35, "targetAcc": 93 },
+        { "title": "Mission 8: The Great Jungle Race", "quest": "The whole jungle is watching the final race! Type with speed AND accuracy to win the golden banana. Roar some style!", "text": "Great typists blend speed with accuracy: steady rhythm, light touch, eyes on the text, and zero panic when a slip occurs.", "targetWpm": 45, "targetAcc": 96 }
     ];
+
+    function startLesson(lesson) {
+        state.activeLesson = lesson;
+        state.text = lesson.text;
+        state.input = "";
+        state.startTime = null;
+        state.isTestRunning = false;
+        sessionStartMs = null;
+        lessonTitleEl.textContent = lesson.title;
+        lessonTargetsEl.innerHTML = `Targets: <b>${lesson.targetWpm} WPM</b> | <b>${lesson.targetAcc}% ACC</b>`;
+        wpmEl.textContent = "0";
+        accuracyEl.textContent = "100";
+        inputFieldEl.value = "";
+        inputFieldEl.classList.remove('hidden');
+        inputFieldEl.focus();
+        restartBtn.textContent = lesson.isChallenge ? "Restart Challenge" : "Restart Lesson";
+        renderText();
+        resultsModal.classList.add('hidden');
+        updateProgressPie(0);
+    }
 
     function loadLesson(lessonIndex) {
         state.currentLessonIndex = lessonIndex;
         if (lessonIndex >= lessons.length) {
+            state.activeLesson = null;
             lessonTitleEl.textContent = "Course Complete!";
             textDisplayEl.innerHTML = "Congratulations! You have finished all lessons.";
             lessonTargetsEl.innerHTML = "";
@@ -905,22 +1055,7 @@ document.addEventListener('DOMContentLoaded', () => {
             resultsModal.classList.add('hidden');
             return;
         }
-        const lesson = lessons[lessonIndex];
-        state.text = lesson.text;
-        state.input = "";
-        state.startTime = null;
-        state.isTestRunning = false;
-        lessonTitleEl.textContent = lesson.title;
-        lessonTargetsEl.innerHTML = `Targets: <b>${lesson.targetWpm} WPM</b> | <b>${lesson.targetAcc}% ACC</b>`;
-        wpmEl.textContent = "0";
-        accuracyEl.textContent = "100";
-        inputFieldEl.value = "";
-        inputFieldEl.classList.remove('hidden');
-        inputFieldEl.focus();
-        restartBtn.textContent = "Restart Lesson";
-        renderText();
-        resultsModal.classList.add('hidden');
-        updateProgressPie(0);
+        startLesson(lessons[lessonIndex]);
     }
 
     function renderText() {
@@ -953,14 +1088,28 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function showResults() {
-        const lesson = lessons[state.currentLessonIndex];
+        const lesson = state.activeLesson || lessons[state.currentLessonIndex];
+        if (!lesson) return;
         const finalWpm = parseInt(wpmEl.textContent);
         const finalAcc = parseInt(accuracyEl.textContent);
         resultsSummaryEl.innerHTML = `Your Speed: <b>${finalWpm} WPM</b> | Your Accuracy: <b>${finalAcc}%</b>`;
         const passed = finalWpm >= lesson.targetWpm && finalAcc >= lesson.targetAcc;
-        if (passed) { resultsMessageEl.textContent = "Excellent! You passed the target."; resultsMessageEl.className = 'pass'; nextLessonBtn.classList.remove('hidden'); }
-        else { resultsMessageEl.textContent = "You can do better. Try again to pass."; resultsMessageEl.className = 'fail'; nextLessonBtn.classList.add('hidden'); }
-        nextLessonBtn.textContent = (state.currentLessonIndex >= lessons.length - 1) ? "Finish Course" : "Next Lesson";
+        if (lesson.isChallenge) {
+            nextLessonBtn.classList.add('hidden');
+            if (passed) {
+                resultsMessageEl.textContent = lesson.note ? `Challenge conquered! ${lesson.note}` : "Challenge conquered!";
+                resultsMessageEl.className = 'pass';
+                showToast("Challenge complete — nice typing!", "success");
+            } else {
+                resultsMessageEl.textContent = `So close! Target was ${lesson.targetWpm} WPM @ ${lesson.targetAcc}%. Take another shot.`;
+                resultsMessageEl.className = 'fail';
+            }
+        } else {
+            if (passed) { resultsMessageEl.textContent = "Excellent! You passed the target."; resultsMessageEl.className = 'pass'; nextLessonBtn.classList.remove('hidden'); }
+            else { resultsMessageEl.textContent = "You can do better. Try again to pass."; resultsMessageEl.className = 'fail'; nextLessonBtn.classList.add('hidden'); }
+            nextLessonBtn.textContent = (state.currentLessonIndex >= lessons.length - 1) ? "Finish Course" : "Next Lesson";
+        }
+        if (passed) buddyCelebrate(); else buddyEncourage();
         resultsModal.classList.remove('hidden');
         recordSession(finalWpm, finalAcc, passed);
     }
@@ -999,14 +1148,46 @@ document.addEventListener('DOMContentLoaded', () => {
         } finally { clearTimeout(timer); }
     }
 
+    function computeErrors() {
+        const text = state.text, input = state.input;
+        const n = Math.min(text.length, input.length);
+        const charCounts = {};
+        const wordCounts = {};
+        const spans = [];
+        let start = -1;
+        for (let i = 0; i < text.length; i++) {
+            if (!/\s/.test(text[i])) { if (start < 0) start = i; }
+            else { if (start >= 0) { spans.push([start, i]); start = -1; } }
+        }
+        if (start >= 0) spans.push([start, text.length]);
+        const seen = new Set();
+        for (let i = 0; i < n; i++) {
+            if (input[i] !== text[i]) {
+                const c = text[i];
+                if (c && !/\s/.test(c)) charCounts[c] = (charCounts[c] || 0) + 1;
+                for (let s = 0; s < spans.length; s++) {
+                    if (i >= spans[s][0] && i < spans[s][1]) {
+                        const w = text.slice(spans[s][0], spans[s][1]).toLowerCase();
+                        if (w.length > 1 && !seen.has(w)) { seen.add(w); wordCounts[w] = (wordCounts[w] || 0) + 1; }
+                        break;
+                    }
+                }
+            }
+        }
+        return { chars: charCounts, words: wordCounts };
+    }
+
     async function recordSession(wpm, accuracy, passed) {
-        const lesson = lessons[state.currentLessonIndex];
+        const lesson = state.activeLesson || lessons[state.currentLessonIndex];
+        const isChallenge = !!(lesson && lesson.isChallenge);
+        const lessonIndex = isChallenge ? -1 : state.currentLessonIndex;
         const durationS = sessionStartMs ? (Date.now() - sessionStartMs) / 1000 : 0;
         const user = currentUserId();
+        const { chars, words } = computeErrors();
 
         // Optimistic local mirror (works offline / static hosting).
         const p = localProgress();
-        const key = String(state.currentLessonIndex);
+        const key = String(lessonIndex);
         const entry = p.per_lesson[key] || { best_wpm: 0, best_accuracy: 0, attempts: 0, passed: 0 };
         entry.attempts += 1;
         if (wpm > entry.best_wpm) { entry.best_wpm = wpm; entry.best_accuracy = accuracy; }
@@ -1025,10 +1206,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 method: 'POST',
                 body: JSON.stringify({
                     user,
-                    lesson_index: state.currentLessonIndex,
-                    lesson_title: lesson.title,
+                    lesson_index: lessonIndex,
+                    lesson_title: lesson ? lesson.title : '',
                     wpm, accuracy, passed,
                     duration_s: Math.round(durationS * 10) / 10,
+                    error_chars: chars,
+                    error_words: Object.keys(words),
                 }),
             });
             renderProgress(data.progress);
@@ -1046,16 +1229,33 @@ document.addEventListener('DOMContentLoaded', () => {
         return `${h}h ${m % 60}m`;
     }
 
+    const LEVELS = [[70, 'Master', 'fa-crown'], [55, 'Expert', 'fa-gem'], [40, 'Typist', 'fa-bolt'], [25, 'Apprentice', 'fa-feather'], [0, 'Novice', 'fa-seedling']];
+    function levelFor(wpm) {
+        let cur = LEVELS[LEVELS.length - 1];
+        for (const l of LEVELS) { if (wpm >= l[0]) { cur = l; break; } }
+        const next = LEVELS.map(l => l[0]).filter(t => t > wpm).sort((a, b) => a - b)[0] || null;
+        return { name: cur[1], icon: cur[2], next };
+    }
+
     function renderProgress(p) {
         if (!p) return;
-        const passedCount = Object.values(p.per_lesson || {}).filter(e => e.passed).length;
+        const passedCount = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && e.passed).length;
         pwStreak.textContent = `${p.streak_days || 0}d`;
         pwBest.textContent = p.best_wpm ? `${p.best_wpm} WPM` : '—';
         pwPassed.textContent = `${passedCount}/${lessons.length}`;
         pwTime.textContent = formatDuration(p.total_practice_seconds || 0);
-        // Mark passed lessons in the target line.
-        const lesson = lessons[state.currentLessonIndex];
-        if (lesson) {
+        // Level badge (server sends level; fall back to client-side calc for guests).
+        const lvl = p.level || levelFor(p.best_wpm || 0);
+        if (lvl && levelNameEl) {
+            levelNameEl.textContent = lvl.name;
+            levelIconEl.className = 'fas ' + lvl.icon;
+            levelNextEl.textContent = lvl.next ? `→ ${lvl.next} WPM` : '→ MAX';
+            if (lastLevelName && lastLevelName !== lvl.name) showToast(`Level up! You're now a ${lvl.name}!`, 'success');
+            lastLevelName = lvl.name;
+        }
+        // Mark passed lessons in the target line (skip challenges).
+        const lesson = state.activeLesson || lessons[state.currentLessonIndex];
+        if (lesson && !lesson.isChallenge) {
             const entry = (p.per_lesson || {})[String(state.currentLessonIndex)];
             lessonTargetsEl.innerHTML = `Targets: <b>${lesson.targetWpm} WPM</b> | <b>${lesson.targetAcc}% ACC</b>` +
                 (entry && entry.passed ? ' &nbsp;<span class="passed-mark"><i class="fas fa-check"></i> Passed</span>' : '');
@@ -1096,6 +1296,89 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // ============ Jungle buddies: Roary the lion & Bo the warthog ============
+    const BUDDY_LINES = {
+        greet: ["Roar! Welcome to the jungle, typist!", "Bo says hi! Let's type!", "New adventure alert! Let's go!", "Roary & Bo are ready to type with you!"],
+        cheer: ["ROAR-some typing!", "Bo is doing his happy dance!", "You're a jungle typing legend!", "High five! That was brilliant!", "The whole savanna is proud of you!"],
+        encourage: ["Almost! Roary believes in you!", "Bo tripped too — try once more!", "Every typo is just a bump on the trail!", "You've got this, friend. Go again!", "Shake it off — the jungle roots for you!"],
+        mission: ["New mission, buddy!", "Onward to the next adventure!", "Bo packed his snacks. Let's move!", "Roary spotted our next challenge!"],
+        go: ["Type it out!", "Show them those typing skills!", "Let's roar!", "Go, go, GO!"],
+        tickle: ["Hehe, that tickles!", "Roary says: keep typing!", "Bo likes you!", "Less tickling, more typing!"]
+    };
+    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    let buddyBubbleTimeout;
+    function buddySay(text, duration = 4500) {
+        const bubble = document.getElementById('buddy-speech');
+        if (!bubble) return;
+        bubble.textContent = text;
+        bubble.classList.remove('hidden');
+        bubble.style.animation = 'none';
+        void bubble.offsetWidth; // restart the pop animation
+        bubble.style.animation = '';
+        clearTimeout(buddyBubbleTimeout);
+        if (duration) buddyBubbleTimeout = setTimeout(() => bubble.classList.add('hidden'), duration);
+    }
+
+    function buddyCelebrate() {
+        const panel = document.getElementById('buddy-panel');
+        if (!panel) return;
+        panel.classList.remove('sad');
+        panel.classList.add('celebrating');
+        buddySay(pick(BUDDY_LINES.cheer), 5000);
+        confettiBurst();
+        clearTimeout(panel._celT);
+        panel._celT = setTimeout(() => panel.classList.remove('celebrating'), 4500);
+    }
+
+    function buddyEncourage() {
+        const panel = document.getElementById('buddy-panel');
+        if (!panel) return;
+        panel.classList.remove('celebrating');
+        panel.classList.add('sad');
+        buddySay(pick(BUDDY_LINES.encourage), 5000);
+        clearTimeout(panel._sadT);
+        panel._sadT = setTimeout(() => panel.classList.remove('sad'), 4500);
+    }
+
+    function confettiBurst(count = 90) {
+        const zone = document.getElementById('confetti-zone');
+        if (!zone) return;
+        const colors = ['#98c379', '#61afef', '#e06c75', '#e5c07b', '#c678dd', '#56b6c2'];
+        for (let i = 0; i < count; i++) {
+            const p = document.createElement('div');
+            p.className = 'confetti-piece';
+            p.style.left = (Math.random() * 100) + 'vw';
+            p.style.background = colors[Math.floor(Math.random() * colors.length)];
+            p.style.animationDuration = (2 + Math.random() * 2) + 's';
+            p.style.animationDelay = (Math.random() * 0.6) + 's';
+            p.style.transform = `rotate(${Math.random() * 360}deg)`;
+            if (Math.random() < 0.35) p.style.borderRadius = '50%';
+            zone.appendChild(p);
+            setTimeout(() => p.remove(), 5200);
+        }
+    }
+
+    // Mission briefing shown between lessons
+    let pendingMissionIndex = 0;
+    function showMissionBriefing(nextIndex) {
+        const modal = document.getElementById('mission-modal');
+        if (nextIndex >= lessons.length) {
+            loadLesson(nextIndex); // course-complete screen
+            buddyCelebrate();
+            return;
+        }
+        const lesson = lessons[nextIndex];
+        pendingMissionIndex = nextIndex;
+        document.getElementById('mission-title').textContent = lesson.title;
+        document.getElementById('mission-quest').textContent = lesson.quest || 'Type the passage to complete the mission!';
+        document.getElementById('mission-targets').innerHTML = `Target: <b>${lesson.targetWpm} WPM</b> &nbsp;·&nbsp; <b>${lesson.targetAcc}% accuracy</b>`;
+        modal.classList.remove('hidden');
+        inputFieldEl.blur();
+        buddySay(pick(BUDDY_LINES.mission), 3000);
+        confettiBurst(40);
+    }
+
     function updateUserBadge() {
         const user = currentUserId();
         if (user) {
@@ -1131,6 +1414,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function handleKeyDown(e) {
         if (isGamePaused) return;
+        const missionModalEl = document.getElementById('mission-modal');
+        if (missionModalEl && !missionModalEl.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' || e.code === 'Space') document.getElementById('mission-start-btn').click(); return; }
         if (!userModal.classList.contains('hidden')) { if (e.key === 'Enter') { e.preventDefault(); userSaveBtn.click(); } return; }
         if (!coachModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape' || e.key === 'Enter' || e.code === 'Space') coachCloseBtn.click(); return; }
         if (!resultsModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' && !nextLessonBtn.classList.contains('hidden')) nextLessonBtn.click(); else if (e.key === ' ' || e.code === 'Space' || e.key === 'Tab') tryAgainBtn.click(); return; }
@@ -1149,7 +1434,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
     restartBtn.addEventListener('click', () => loadLesson(restartBtn.textContent === "Start Over" ? 0 : state.currentLessonIndex));
     tryAgainBtn.addEventListener('click', () => loadLesson(state.currentLessonIndex));
-    nextLessonBtn.addEventListener('click', () => loadLesson(state.currentLessonIndex + 1));
+    nextLessonBtn.addEventListener('click', () => showMissionBriefing(state.currentLessonIndex + 1));
+
+    // Mission briefing "Let's Go!" button
+    document.getElementById('mission-start-btn').addEventListener('click', () => {
+        document.getElementById('mission-modal').classList.add('hidden');
+        loadLesson(pendingMissionIndex);
+        buddySay(pick(BUDDY_LINES.go), 2500);
+    });
+
+    // Poke the buddies for a fun reaction
+    document.getElementById('buddy-panel').addEventListener('click', () => {
+        buddySay(pick(BUDDY_LINES.tickle), 2200);
+        const panel = document.getElementById('buddy-panel');
+        panel.classList.remove('celebrating');
+        panel.classList.add('celebrating');
+        clearTimeout(panel._celT);
+        panel._celT = setTimeout(() => panel.classList.remove('celebrating'), 1500);
+    });
 
     // --- v2 wiring ---
     coachBtn.addEventListener('click', askCoach);
@@ -1170,6 +1472,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateUserBadge();
     if (!currentUserId()) promptForUser();
     loadProgress();
+    setTimeout(() => buddySay(pick(BUDDY_LINES.greet), 5000), 900);
     console.log('Typing trainer initialized.');
 });
     </script>
