@@ -18,6 +18,7 @@ import os
 import secrets
 import sqlite3
 import subprocess
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -676,16 +677,72 @@ def daily_complete(body: CoachIn, user: str = Depends(current_user)):
 
 
 # --------------------------------------------------------------------------
-# Server-side text-to-speech (reliable fallback when the browser has no voices)
+# Server-side text-to-speech. Primary engine: Piper (natural neural voice).
+# Fallback: espeak-ng (robotic but always present). Fully local — no cloud,
+# so the "your stats never leave this machine" promise still holds.
 # --------------------------------------------------------------------------
 
 SAY_CACHE_DIR = DATA_DIR / "say_cache"
+PIPER_MODEL = DATA_DIR / "voices" / "en_US-libritts-high.onnx"
+
+_piper_voice = None
+_piper_tried = False
+_piper_lock = threading.Lock()
+_synth_lock = threading.Lock()
 
 
 class SayIn(BaseModel):
     text: str = Field(..., min_length=1, max_length=600)
     voice: str = Field("en-us", max_length=16)
     speed: int = Field(165, ge=80, le=400)
+
+
+def _get_piper_voice():
+    """Load the Piper neural voice once (lazily). Returns None if unavailable."""
+    global _piper_voice, _piper_tried
+    if _piper_tried:
+        return _piper_voice
+    with _piper_lock:
+        if _piper_tried:
+            return _piper_voice
+        _piper_tried = True
+        try:
+            if PIPER_MODEL.exists():
+                from piper_tts import PiperVoice
+                _piper_voice = PiperVoice.load(str(PIPER_MODEL))
+                print(f"[tts] Piper neural voice loaded: {PIPER_MODEL.name}")
+            else:
+                print(f"[tts] Piper model missing ({PIPER_MODEL}); using espeak-ng")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[tts] Piper unavailable ({exc}); using espeak-ng")
+            _piper_voice = None
+    return _piper_voice
+
+
+def _piper_synth(text):
+    import io
+    import wave
+    buf = io.BytesIO()
+    with _synth_lock, wave.open(buf, "wb") as wf:
+        _piper_voice.synthesize_wav(text, wf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def _espeak_synth(text, voice, speed):
+    tmp = SAY_CACHE_DIR / f".espeak_{os.getpid()}_{threading.get_ident()}.wav"
+    safe = text if not text.startswith("-") else " " + text
+    subprocess.run(
+        ["espeak-ng", "-v", voice, "-s", str(speed), "-w", str(tmp), "--", safe],
+        check=True, timeout=30,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    data = tmp.read_bytes()
+    try:
+        tmp.unlink()
+    except Exception:
+        pass
+    return data
 
 
 @app.post("/api/say")
@@ -697,25 +754,26 @@ def say(body: SayIn):
     SAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     out = SAY_CACHE_DIR / f"{key}.wav"
     if not out.exists():
-        # Guard against text that begins with '-' being parsed as a flag.
-        safe = text if not text.startswith("-") else " " + text
+        data = None
+        voice = _get_piper_voice()
+        if voice is not None:
+            try:
+                data = _piper_synth(text)
+            except Exception:  # noqa: BLE001
+                data = None
+        if data is None:
+            try:
+                data = _espeak_synth(text, body.voice, body.speed)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=500, detail=f"TTS failed: {exc}")
         tmp = SAY_CACHE_DIR / f"{key}.tmp.wav"
-        try:
-            subprocess.run(
-                ["espeak-ng", "-v", body.voice, "-s", str(body.speed), "-w", str(tmp), "--", safe],
-                check=True, timeout=30,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-            tmp.replace(out)
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=500, detail=f"TTS failed: {exc}")
-        finally:
-            if tmp.exists():
-                try:
-                    tmp.unlink()
-                except Exception:
-                    pass
+        tmp.write_bytes(data)
+        tmp.replace(out)
     return FileResponse(out, media_type="audio/wav")
+
+
+# Warm the neural voice in the background so the first spoken line is fast.
+threading.Thread(target=_get_piper_voice, daemon=True).start()
 
 
 if __name__ == "__main__":
