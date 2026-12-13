@@ -8,6 +8,10 @@ A touch-typing trainer with the same UI as `ginto.ai/public/typing.html`, enhanc
   stats and gives 3 short, personalized coaching tips. Stats never leave the machine.
 - **More lessons** — 8 lessons (home row → top row → numbers/symbols → punctuation →
   final speed test) with per-lesson targets.
+- **Real key sounds** — key presses use actual keystroke samples sliced from a
+  multi-key typing recording (`~/Downloads/typing_sound.mp3`), stored as small WAVs
+  in `static/sounds/`. Each press picks a random sample with subtle pitch/volume
+  variation. Falls back to the original synthesized beep if samples can't load.
 - **Graceful degradation** — if the API is unreachable (e.g. the page is served as a
   static file on silverqueen.pro), progress falls back to `localStorage` and everything
   else keeps working.

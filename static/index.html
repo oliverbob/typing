@@ -789,6 +789,31 @@ document.addEventListener('DOMContentLoaded', () => {
     let audioContext;
     let isAudioInitialized = false;
     let toastTimeout;
+    // Real key-press samples (sliced from a multi-key typing recording).
+    const KEY_SOUND_COUNT = 10;
+    let keyBuffers = [];
+    let soundsLoading = false;
+
+    async function loadKeySounds() {
+        if (soundsLoading || keyBuffers.length) return;
+        soundsLoading = true;
+        try {
+            if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const loaded = await Promise.all(
+                Array.from({ length: KEY_SOUND_COUNT }, (_, i) =>
+                    fetch(`sounds/key_${i}.wav`)
+                        .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+                        .then(buf => audioContext.decodeAudioData(buf))
+                )
+            );
+            keyBuffers = loaded;
+            console.log(`Loaded ${keyBuffers.length} key sound samples.`);
+        } catch (e) {
+            console.warn('Key sound samples unavailable, using beep fallback:', e.message);
+        } finally {
+            soundsLoading = false;
+        }
+    }
 
     function showToast(message, type = 'success') {
         if (!toastNotification) return;
@@ -807,11 +832,32 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
             if (audioContext.state === 'suspended') audioContext.resume();
             isAudioInitialized = true;
+            loadKeySounds();
         } catch (e) { console.warn('Could not initialize audio context:', e); }
     }
     function playKeySound(keyType = 'normal') {
         if (!isAudioInitialized) initAudioContext();
         if (!audioContext) return;
+        // Preferred: real key-press samples from typing_sound.mp3
+        if (keyBuffers.length) {
+            try {
+                const src = audioContext.createBufferSource();
+                src.buffer = keyBuffers[Math.floor(Math.random() * keyBuffers.length)];
+                src.playbackRate.value = 0.92 + Math.random() * 0.16; // subtle variation
+                const gainNode = audioContext.createGain();
+                let vol = 0.55;
+                if (keyType === 'backspace') vol = 0.65;
+                else if (keyType === 'enter') vol = 0.6;
+                else if (keyType === 'space') vol = 0.5;
+                gainNode.gain.value = vol;
+                src.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                src.start();
+                src.onended = () => { src.disconnect(); gainNode.disconnect(); };
+                return;
+            } catch (e) { /* fall through to beep */ }
+        }
+        // Fallback: synthesized beep (original behavior)
         try {
             const oscillator = audioContext.createOscillator();
             const gainNode = audioContext.createGain();
@@ -1115,6 +1161,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const initAudioOnce = () => { initAudioContext(); document.removeEventListener('click', initAudioOnce); document.removeEventListener('keydown', initAudioOnce); };
     document.addEventListener('click', initAudioOnce);
     document.addEventListener('keydown', initAudioOnce);
+    loadKeySounds(); // preload samples early (context may start suspended; decode still works)
 
     updateClock = () => { const now = new Date(); const secondDegrees = now.getSeconds() * 6; const minuteDegrees = now.getMinutes() * 6 + now.getSeconds() * 0.1; const hourDegrees = (now.getHours() % 12) * 30 + now.getMinutes() * 0.5; if(hourHand && minuteHand && secondHand) { secondHand.style.transform = `translateX(-50%) rotate(${secondDegrees}deg)`; minuteHand.style.transform = `translateX(-50%) rotate(${minuteDegrees}deg)`; hourHand.style.transform = `translateX(-50%) rotate(${hourDegrees}deg)`; } };
     updateClock(); setInterval(updateClock, 1000);
