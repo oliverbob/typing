@@ -780,7 +780,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // API base: same-origin when served over http(s) (e.g. by server.py or a
     // web server); fall back to the local dev server when opened as a file.
-    const API_BASE = (location.protocol === 'http:' || location.protocol === 'https:') ? '' : 'http://127.0.0.1:7865';
+    const API_BASE = (location.protocol === 'http:' || location.protocol === 'https:') ? '' : 'http://127.0.0.1:7788';
     let apiAvailable = true;
     let sessionStartMs = null;
 

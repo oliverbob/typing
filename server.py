@@ -30,7 +30,7 @@ DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "typing.db"
 
 HOST = os.environ.get("TYPING_HOST", "127.0.0.1")
-PORT = int(os.environ.get("TYPING_PORT", "7865"))
+PORT = int(os.environ.get("TYPING_PORT", "7788"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 COACH_MODEL = os.environ.get("TYPING_COACH_MODEL", "gemma4:latest")
 
