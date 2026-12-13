@@ -84,6 +84,17 @@ def init_db() -> None:
                 updated_at    TEXT    NOT NULL DEFAULT (datetime('now')),
                 PRIMARY KEY (user_id, lesson_index)
             );
+
+            CREATE TABLE IF NOT EXISTS daily (
+                user_id     TEXT NOT NULL,
+                day         TEXT NOT NULL,
+                title       TEXT,
+                text        TEXT,
+                target_wpm  INTEGER NOT NULL DEFAULT 20,
+                target_acc  INTEGER NOT NULL DEFAULT 95,
+                done        INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, day)
+            );
             """
         )
         # Lightweight migration: add error-tracking column if missing.
@@ -460,6 +471,89 @@ def challenge(body: CoachIn):
         challenge_obj = _fallback_challenge(progress, weak)
 
     return {"challenge": challenge_obj, "level": level, "coach": COACH_MODEL}
+
+
+# Original jungle-themed fallback passages for the daily challenge.
+DAILY_FALLBACKS = [
+    "Roary the lion stretches by the old baobab tree and practices his mightiest roar for the jungle parade.",
+    "Bo the warthog waddles to the river, splashes in the cool water, and giggles at the reflection of the moon.",
+    "Meerkats march in a tidy line across the warm sand, marching to the beat of the drumming thunder.",
+    "Green leaves giggle in the breeze while a bright parrot practices her punctuation along the branch.",
+    "The friendly crocodile counts his teeth by the waterfall, then types them out again just for fun.",
+    "A curious monkey drops a mango, then types a story about the mango and the muddy morning it made.",
+    "Sunset paints the sky orange as all the jungle animals gather to type the day away together.",
+]
+
+
+def _today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+@app.post("/api/daily")
+def daily(body: CoachIn):
+    today = _today()
+    with db() as conn:
+        row = conn.execute(
+            "SELECT title, text, target_wpm, target_acc, done FROM daily WHERE user_id = ? AND day = ?",
+            (body.user, today),
+        ).fetchone()
+        if row:
+            return {"challenge": dict(row), "cached": True, "day": today}
+
+    progress = build_progress(body.user)
+    base = progress["best_wpm"] or 15
+    prompt = (
+        "Create ONE fun daily typing challenge for a kid's jungle typing game.\n"
+        f"Student rank: {progress['level']['name']} (best {base} WPM).\n"
+        "Write a cheerful, kid-friendly passage (25-45 words) about the jungle, animals, "
+        "or a silly adventure. Plain typeable text only (no markdown, no quotes around it).\n"
+        "Respond with ONLY a valid JSON object, no code fences:\n"
+        '{"title": "short fun title", "text": "the passage"}'
+    )
+    title, text = "Daily Jungle Challenge", None
+    try:
+        raw = ollama_chat(
+            [
+                {"role": "system", "content": "You output only valid JSON. No prose."},
+                {"role": "user", "content": prompt},
+            ],
+            timeout=60,
+        )
+        data = _extract_json(raw)
+        candidate = str(data.get("text", "")).strip()
+        if candidate and len(candidate) >= 20:
+            text = candidate
+            title = str(data.get("title", title)).strip()[:80] or title
+    except Exception:  # noqa: BLE001
+        text = None
+    if not text:
+        # deterministic fallback by day of year
+        doy = datetime.now(timezone.utc).timetuple().tm_yday
+        text = DAILY_FALLBACKS[doy % len(DAILY_FALLBACKS)]
+
+    target_wpm = max(10, min(base + 5, 200))
+    target_acc = 95
+    with db() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO daily (user_id, day, title, text, target_wpm, target_acc, done) "
+            "VALUES (?, ?, ?, ?, ?, ?, 0)",
+            (body.user, today, title, text, target_wpm, target_acc),
+        )
+    return {
+        "challenge": {"title": title, "text": text, "target_wpm": target_wpm, "target_acc": target_acc, "done": 0},
+        "cached": False,
+        "day": today,
+    }
+
+
+@app.post("/api/daily/complete")
+def daily_complete(body: CoachIn):
+    with db() as conn:
+        conn.execute(
+            "UPDATE daily SET done = 1 WHERE user_id = ? AND day = ?",
+            (body.user, _today()),
+        )
+    return {"ok": True}
 
 
 if __name__ == "__main__":

@@ -619,6 +619,11 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
     #challenge-btn:hover { background-color: #3a5c48; transform: scale(1.05); }
     #challenge-btn i { color: var(--correct-color); }
     #challenge-btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+    #daily-btn { background-color: #4a3f2a; }
+    #daily-btn:hover { background-color: #5c4e34; transform: scale(1.05); }
+    #daily-btn i { color: #e5c07b; }
+    #daily-btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+    #daily-btn.done i { color: var(--correct-color); }
 
     /* ============ Jungle buddies: Roary & Bo, confetti, missions ============ */
     #buddy-panel {
@@ -807,6 +812,9 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
             </button>
             <button id="challenge-btn" title="Gemma generates a challenge tuned to your weak keys and level">
                 <i class="fas fa-bullseye"></i> Challenge
+            </button>
+            <button id="daily-btn" class="daily" title="Today's special Gemma-generated jungle challenge">
+                <i class="fas fa-star"></i> Daily
             </button>
             <button id="map-btn" class="icon-btn" title="Jungle trail — pick any mission">
                 <i class="fas fa-map-location-dot"></i>
@@ -1309,9 +1317,16 @@ document.addEventListener('DOMContentLoaded', () => {
             nextLessonBtn.classList.add('hidden');
             if (passed) {
                 challengesWon++;
-                resultsMessageEl.textContent = lesson.note ? `Challenge conquered! ${lesson.note}` : "Challenge conquered!";
+                if (lesson.isDaily) {
+                    if (dailyBtn) dailyBtn.classList.add('done');
+                    const du = currentUserId();
+                    if (du) api('/api/daily/complete', { method: 'POST', body: JSON.stringify({ user: du }) }).catch(() => {});
+                    resultsMessageEl.textContent = "Daily challenge complete! The jungle is proud of you. 🌟";
+                } else {
+                    resultsMessageEl.textContent = lesson.note ? `Challenge conquered! ${lesson.note}` : "Challenge conquered!";
+                }
                 resultsMessageEl.className = 'pass';
-                showToast("Challenge complete — nice typing!", "success");
+                showToast(lesson.isDaily ? "🌟 Daily challenge complete!" : "Challenge complete — nice typing!", "success");
             } else {
                 resultsMessageEl.textContent = `So close! Target was ${eff.wpm} WPM @ ${eff.acc}%. Take another shot.`;
                 resultsMessageEl.className = 'fail';
@@ -1754,6 +1769,65 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.classList.toggle('muted', !buddyVoiceOn);
     }
 
+    // ---- Daily Jungle Challenge ----
+    const dailyBtn = document.getElementById('daily-btn');
+    async function startChallenge() {
+        const user = currentUserId();
+        const btn = challengeBtn;
+        btn.disabled = true;
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Gemma…';
+        try {
+            const data = await api('/api/challenge', { method: 'POST', body: JSON.stringify({ user: user || 'guest' }), timeout: 90000 });
+            const c = data.challenge;
+            state.currentLessonIndex = -1;
+            startLesson({
+                title: '🎯 ' + c.title,
+                text: c.text,
+                targetWpm: c.target_wpm,
+                targetAcc: c.target_acc,
+                isChallenge: true,
+                note: c.note,
+                difficulty: c.difficulty,
+            });
+            // Show difficulty + Gemma's note under the targets.
+            lessonTargetsEl.innerHTML = `Targets: <b>${c.target_wpm} WPM</b> | <b>${c.target_acc}% ACC</b> &nbsp;·&nbsp; <span style="text-transform:capitalize;opacity:.8">${c.difficulty || 'medium'}</span>` +
+                (c.note ? `<div style="font-size:.85rem;opacity:.75;margin-top:.3rem">${c.note}</div>` : '');
+            buddySay("A challenge just for you! Show me what you've got!", 3000);
+        } catch (e) {
+            showToast(e.message === 'Failed to fetch' ? 'Cannot reach the typing server.' : `Challenge error: ${e.message}`, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+    }
+    async function startDaily() {
+        const user = currentUserId();
+        if (!user) { promptForUser(); showToast('Enter a name first so we can save your daily streak!', 'error'); return; }
+        dailyBtn.disabled = true;
+        const orig = dailyBtn.innerHTML;
+        dailyBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Daily';
+        try {
+            const data = await api('/api/daily', { method: 'POST', body: JSON.stringify({ user }), timeout: 90000 });
+            const c = data.challenge;
+            state.currentLessonIndex = -2;
+            startLesson({
+                title: '🌟 ' + c.title,
+                text: c.text,
+                targetWpm: c.target_wpm,
+                targetAcc: c.target_acc,
+                isChallenge: true,   // reuse challenge flow (hides Next, allows retry)
+                isDaily: true,
+            });
+            buddySay(data.cached ? "Back for today's challenge? Let's roar!" : "A brand-new challenge for today! Give it your best!", 3000);
+        } catch (e) {
+            showToast(e.message === 'Failed to fetch' ? 'Cannot reach the typing server.' : `Daily error: ${e.message}`, 'error');
+        } finally {
+            dailyBtn.disabled = false;
+            dailyBtn.innerHTML = orig;
+        }
+    }
+
     function updateUserBadge() {
         const user = currentUserId();
         if (user) {
@@ -1833,6 +1907,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- v2 wiring ---
     coachBtn.addEventListener('click', askCoach);
     coachCloseBtn.addEventListener('click', () => coachModal.classList.add('hidden'));
+    challengeBtn.addEventListener('click', startChallenge);
+    dailyBtn.addEventListener('click', startDaily);
     userSaveBtn.addEventListener('click', saveUserName);
     userSkipBtn.addEventListener('click', () => { userModal.classList.add('hidden'); inputFieldEl.focus(); });
     userBadge.addEventListener('click', () => { userNameInput.value = currentUserId(); promptForUser(); });
