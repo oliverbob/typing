@@ -686,6 +686,42 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
     #mission-quest { font-size: 1.1rem; line-height: 1.55; opacity: 0.92; margin: 0 0 1rem; }
     #mission-targets { font-weight: 600; color: var(--main-color); margin-bottom: 0.5rem; }
     #mission-start-btn { background-color: var(--correct-color); }
+
+    /* ---- Fun pack: combo, stars, badges, icon buttons ---- */
+    #combo-display { color: var(--error-color); font-weight: 600; }
+    #combo-display i { color: #e5a44c; }
+    #combo-display.pulse { animation: combo-pulse 0.4s ease; }
+    @keyframes combo-pulse { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+    #results-stars { font-size: 2.2rem; letter-spacing: 0.3rem; margin: 0.3rem 0; min-height: 2.4rem; }
+    #results-stars .star-earned { color: #e5c07b; text-shadow: 0 0 12px rgba(229, 192, 123, 0.6); }
+    #results-stars .star-empty { color: #3b4048; }
+
+    .icon-btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        background-color: #4a5058; color: var(--text-color); border: none;
+        width: 46px; height: 46px; border-radius: 5px; font-size: 1.1rem;
+        cursor: pointer; transition: all 0.2s;
+    }
+    .icon-btn:hover { background-color: #5f6672; transform: scale(1.05); }
+    #badges-btn i { color: #e5c07b; }
+    #sound-btn.muted i { color: #6b7280; }
+
+    .badges-content { max-width: 520px; width: 92%; }
+    .badges-content h2 { color: #e5c07b; margin-top: 0; }
+    #badges-grid {
+        display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+        gap: 12px; margin: 1rem 0;
+    }
+    .badge-card {
+        background-color: #21252b; border: 2px solid #3b4048; border-radius: 10px;
+        padding: 12px 8px; text-align: center; transition: all 0.2s;
+    }
+    .badge-card.unlocked { border-color: #e5c07b; box-shadow: 0 0 12px rgba(229, 192, 123, 0.25); }
+    .badge-card .badge-emoji { font-size: 2rem; display: block; margin-bottom: 6px; filter: grayscale(1); opacity: 0.4; }
+    .badge-card.unlocked .badge-emoji { filter: none; opacity: 1; }
+    .badge-card .badge-name { font-size: 0.78rem; font-weight: 600; display: block; }
+    .badge-card .badge-desc { font-size: 0.68rem; opacity: 0.65; display: block; margin-top: 3px; }
     /* ============================================================================ */
     </style>
 </head>
@@ -720,6 +756,7 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         <div class="stats">
             <div><span id="wpm">0</span> WPM</div>
             <div><span id="accuracy">100</span>% ACC</div>
+            <div id="combo-display" class="hidden"><span id="combo-count">0</span> <i class="fas fa-fire"></i> COMBO</div>
         </div>
         <div id="text-display"></div>
         <input type="text" id="input-field" autofocus>
@@ -734,6 +771,12 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
             </button>
             <button id="challenge-btn" title="Gemma generates a challenge tuned to your weak keys and level">
                 <i class="fas fa-bullseye"></i> Challenge
+            </button>
+            <button id="badges-btn" class="icon-btn" title="View your jungle badges">
+                <i class="fas fa-trophy"></i>
+            </button>
+            <button id="sound-btn" class="icon-btn" title="Toggle buddy voice">
+                <i class="fas fa-volume-high"></i>
             </button>
         </div>
 
@@ -785,12 +828,23 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 
         <div id="results-modal" class="modal-overlay hidden">
             <div class="modal-content">
-                <h2>Lesson Complete</h2>
+                <h2 id="results-title">Mission Complete</h2>
+                <div id="results-stars"></div>
                 <div id="results-summary"></div>
                 <p id="results-message"></p>
                 <div class="modal-buttons">
                     <button id="try-again-btn">Try Again</button>
-                    <button id="next-lesson-btn">Next Lesson</button>
+                    <button id="next-lesson-btn">Next Mission</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="badges-modal" class="modal-overlay hidden">
+            <div class="modal-content badges-content">
+                <h2><i class="fas fa-trophy"></i> Jungle Badges</h2>
+                <div id="badges-grid"></div>
+                <div class="modal-buttons">
+                    <button id="badges-close-btn">Close</button>
                 </div>
             </div>
         </div>
@@ -906,6 +960,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const levelIconEl = document.getElementById('level-icon');
     const levelNextEl = document.getElementById('level-next');
     let lastLevelName = null;
+
+    // --- Fun pack state ---
+    let comboCount = 0;
+    let prevInputLen = 0;
+    let maxCombo = 0;
+    let challengesWon = 0;
+    const comboDisplayEl = document.getElementById('combo-display');
+    const comboCountEl = document.getElementById('combo-count');
+    const resultsStarsEl = document.getElementById('results-stars');
+    const resultsTitleEl = document.getElementById('results-title');
+    const badgesModal = document.getElementById('badges-modal');
+    const badgesGrid = document.getElementById('badges-grid');
 
     // API base: same-origin when served over http(s) (e.g. by server.py or a
     // web server); fall back to the local dev server when opened as a file.
@@ -1029,6 +1095,8 @@ document.addEventListener('DOMContentLoaded', () => {
         state.startTime = null;
         state.isTestRunning = false;
         sessionStartMs = null;
+        comboCount = 0; prevInputLen = 0;
+        if (comboDisplayEl) comboDisplayEl.classList.add('hidden');
         lessonTitleEl.textContent = lesson.title;
         lessonTargetsEl.innerHTML = `Targets: <b>${lesson.targetWpm} WPM</b> | <b>${lesson.targetAcc}% ACC</b>`;
         wpmEl.textContent = "0";
@@ -1036,7 +1104,7 @@ document.addEventListener('DOMContentLoaded', () => {
         inputFieldEl.value = "";
         inputFieldEl.classList.remove('hidden');
         inputFieldEl.focus();
-        restartBtn.textContent = lesson.isChallenge ? "Restart Challenge" : "Restart Lesson";
+        restartBtn.textContent = lesson.isChallenge ? "Restart Challenge" : "Restart Mission";
         renderText();
         resultsModal.classList.add('hidden');
         updateProgressPie(0);
@@ -1073,10 +1141,49 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function handleInput() {
-        if (!state.isTestRunning && inputFieldEl.value.length > 0) { state.isTestRunning = true; state.startTime = new Date(); sessionStartMs = Date.now(); }
-        state.input = inputFieldEl.value; renderText(); updateStats();
+        if (!state.isTestRunning && inputFieldEl.value.length > 0) { state.isTestRunning = true; state.startTime = new Date(); sessionStartMs = Date.now(); comboCount = 0; prevInputLen = 0; }
+        const newVal = inputFieldEl.value;
+        state.input = newVal; renderText(); updateStats();
+        // Combo tracking: consecutive correct keystrokes
+        if (newVal.length > prevInputLen) {
+            const idx = prevInputLen;
+            if (newVal[idx] === state.text[idx]) {
+                comboCount++;
+                if (comboCount > maxCombo) maxCombo = comboCount;
+                updateComboDisplay();
+                if (comboCount % 10 === 0) comboMilestone();
+            } else {
+                comboCount = 0;
+                updateComboDisplay();
+            }
+        }
+        prevInputLen = newVal.length;
         if (state.text.length > 0) updateProgressPie((state.input.length / state.text.length) * 100);
         if (state.input.length >= state.text.length) { state.isTestRunning = false; inputFieldEl.blur(); showResults(); }
+    }
+
+    function updateComboDisplay() {
+        if (!comboDisplayEl) return;
+        if (comboCount >= 3) {
+            comboDisplayEl.classList.remove('hidden');
+            comboCountEl.textContent = comboCount;
+            comboDisplayEl.classList.remove('pulse');
+            void comboDisplayEl.offsetWidth;
+            comboDisplayEl.classList.add('pulse');
+        } else {
+            comboDisplayEl.classList.add('hidden');
+        }
+    }
+
+    function comboMilestone() {
+        const panel = document.getElementById('buddy-panel');
+        if (panel) {
+            panel.classList.add('celebrating');
+            clearTimeout(panel._celT);
+            panel._celT = setTimeout(() => panel.classList.remove('celebrating'), 1500);
+        }
+        buddySay(`🔥 Combo x${comboCount}! Roaring streak!`, 1800);
+        confettiBurst(24);
     }
 
     function updateStats() {
@@ -1092,11 +1199,24 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!lesson) return;
         const finalWpm = parseInt(wpmEl.textContent);
         const finalAcc = parseInt(accuracyEl.textContent);
+        if (resultsTitleEl) resultsTitleEl.textContent = lesson.isChallenge ? "Challenge Complete!" : "Mission Complete";
         resultsSummaryEl.innerHTML = `Your Speed: <b>${finalWpm} WPM</b> | Your Accuracy: <b>${finalAcc}%</b>`;
         const passed = finalWpm >= lesson.targetWpm && finalAcc >= lesson.targetAcc;
+        // Star rating: 1 = passed, 2 = strong, 3 = outstanding
+        let stars = 0;
+        if (passed) {
+            stars = 1;
+            const strong = finalWpm >= lesson.targetWpm * 1.10 && finalAcc >= Math.min(100, lesson.targetAcc + 1);
+            const outstanding = finalWpm >= lesson.targetWpm * 1.25 && finalAcc >= 98;
+            if (strong) stars = 2;
+            if (outstanding) stars = 3;
+        }
+        renderStars(stars);
+        saveStars(stars);
         if (lesson.isChallenge) {
             nextLessonBtn.classList.add('hidden');
             if (passed) {
+                challengesWon++;
                 resultsMessageEl.textContent = lesson.note ? `Challenge conquered! ${lesson.note}` : "Challenge conquered!";
                 resultsMessageEl.className = 'pass';
                 showToast("Challenge complete — nice typing!", "success");
@@ -1107,7 +1227,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             if (passed) { resultsMessageEl.textContent = "Excellent! You passed the target."; resultsMessageEl.className = 'pass'; nextLessonBtn.classList.remove('hidden'); }
             else { resultsMessageEl.textContent = "You can do better. Try again to pass."; resultsMessageEl.className = 'fail'; nextLessonBtn.classList.add('hidden'); }
-            nextLessonBtn.textContent = (state.currentLessonIndex >= lessons.length - 1) ? "Finish Course" : "Next Lesson";
+            nextLessonBtn.textContent = (state.currentLessonIndex >= lessons.length - 1) ? "Finish Course" : "Next Mission";
         }
         if (passed) buddyCelebrate(); else buddyEncourage();
         resultsModal.classList.remove('hidden');
@@ -1199,6 +1319,7 @@ document.addEventListener('DOMContentLoaded', () => {
         p.today = new Date().toISOString().slice(0, 10);
         saveLocalProgress(p);
         renderProgress(p);
+        checkBadges(p);
 
         if (!user) return; // guest: local only
         try {
@@ -1215,6 +1336,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }),
             });
             renderProgress(data.progress);
+            checkBadges(data.progress);
             apiAvailable = true;
         } catch (e) {
             apiAvailable = false;
@@ -1325,7 +1447,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!panel) return;
         panel.classList.remove('sad');
         panel.classList.add('celebrating');
-        buddySay(pick(BUDDY_LINES.cheer), 5000);
+        const cheer = pick(BUDDY_LINES.cheer);
+        buddySay(cheer, 5000);
+        speak(cheer);
         confettiBurst();
         clearTimeout(panel._celT);
         panel._celT = setTimeout(() => panel.classList.remove('celebrating'), 4500);
@@ -1370,13 +1494,100 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const lesson = lessons[nextIndex];
         pendingMissionIndex = nextIndex;
-        document.getElementById('mission-title').textContent = lesson.title;
+        const earned = (getStarMap()[String(nextIndex)] || 0);
+        const starStr = earned ? ' ' + '★'.repeat(earned) + '☆'.repeat(3 - earned) : '';
+        document.getElementById('mission-title').innerHTML = lesson.title + (earned ? `<span style="color:#e5c07b;font-size:0.9em;">${starStr}</span>` : '');
         document.getElementById('mission-quest').textContent = lesson.quest || 'Type the passage to complete the mission!';
         document.getElementById('mission-targets').innerHTML = `Target: <b>${lesson.targetWpm} WPM</b> &nbsp;·&nbsp; <b>${lesson.targetAcc}% accuracy</b>`;
         modal.classList.remove('hidden');
         inputFieldEl.blur();
         buddySay(pick(BUDDY_LINES.mission), 3000);
         confettiBurst(40);
+    }
+
+    // ---- Star ratings (per lesson, stored locally) ----
+    function starsKey() { return 'typing.stars'; }
+    function getStarMap() { try { return JSON.parse(localStorage.getItem(starsKey())) || {}; } catch (e) { return {}; } }
+    function saveStars(n) {
+        if (state.activeLesson && state.activeLesson.isChallenge) return; // no stars for challenges
+        const map = getStarMap();
+        const idx = String(state.currentLessonIndex);
+        map[idx] = Math.max(map[idx] || 0, n);
+        try { localStorage.setItem(starsKey(), JSON.stringify(map)); } catch (e) {}
+    }
+    function renderStars(n) {
+        if (!resultsStarsEl) return;
+        let html = '';
+        for (let i = 0; i < 3; i++) html += `<span class="${i < n ? 'star-earned' : 'star-empty'}">★</span>`;
+        resultsStarsEl.innerHTML = html;
+    }
+
+    // ---- Badges / achievements ----
+    const BADGES = [
+        { id: 'first', emoji: '🌱', name: 'First Steps', desc: 'Finish your first mission', test: p => (p.total_sessions || 0) >= 1 },
+        { id: 'speed', emoji: '⚡', name: 'Speed Demon', desc: 'Reach 40+ WPM', test: p => (p.best_wpm || 0) >= 40 },
+        { id: 'sharp', emoji: '🎯', name: 'Sharpshooter', desc: 'Hit 98%+ accuracy', test: p => (p.best_accuracy || 0) >= 98 },
+        { id: 'combo', emoji: '🔥', name: 'Combo King', desc: 'Reach a 30-key combo', test: () => maxCombo >= 30 },
+        { id: 'streak', emoji: '📅', name: 'On a Roll', desc: 'Practice 3 days in a row', test: p => (p.streak_days || 0) >= 3 },
+        { id: 'explorer', emoji: '🗺️', name: 'Explorer', desc: 'Pass 4 missions', test: p => countPassed(p) >= 4 },
+        { id: 'champion', emoji: '👑', name: 'Jungle Champion', desc: 'Pass every mission', test: p => countPassed(p) >= lessons.length },
+        { id: 'challenge', emoji: '🏆', name: 'Fearless', desc: 'Beat a Gemma challenge', test: () => challengesWon >= 1 },
+    ];
+    function countPassed(p) {
+        return Object.entries((p && p.per_lesson) || {}).filter(([k, e]) => k !== '-1' && e.passed).length;
+    }
+    function getBadges() { try { return JSON.parse(localStorage.getItem('typing.badges')) || []; } catch (e) { return []; } }
+    function checkBadges(progress) {
+        const owned = getBadges();
+        let newly = null;
+        for (const b of BADGES) {
+            if (owned.includes(b.id)) continue;
+            let ok = false;
+            try { ok = !!b.test(progress); } catch (e) { ok = false; }
+            if (ok) {
+                owned.push(b.id);
+                newly = newly || [];
+                newly.push(b);
+            }
+        }
+        if (newly) {
+            try { localStorage.setItem('typing.badges', JSON.stringify(owned)); } catch (e) {}
+            const b = newly[0];
+            showToast(`Badge unlocked: ${b.emoji} ${b.name}!`, 'success');
+            buddySay(`You earned the ${b.name} badge! ${b.emoji}`, 4000);
+            confettiBurst(60);
+            speak(`Badge unlocked! ${b.name}`);
+        }
+    }
+    function renderBadges() {
+        if (!badgesGrid) return;
+        const owned = getBadges();
+        badgesGrid.innerHTML = BADGES.map(b => `
+            <div class="badge-card ${owned.includes(b.id) ? 'unlocked' : ''}">
+                <span class="badge-emoji">${b.emoji}</span>
+                <span class="badge-name">${owned.includes(b.id) ? b.name : '???'}</span>
+                <span class="badge-desc">${b.desc}</span>
+            </div>`).join('');
+    }
+
+    // ---- Buddy voice (browser speech synthesis, toggleable) ----
+    let buddyVoiceOn = true;
+    try { buddyVoiceOn = localStorage.getItem('typing.voice') !== 'off'; } catch (e) {}
+    function speak(text) {
+        if (!buddyVoiceOn || !('speechSynthesis' in window)) return;
+        try {
+            const u = new SpeechSynthesisUtterance(text);
+            u.rate = 1.05; u.pitch = 1.15; u.volume = 0.9;
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(u);
+        } catch (e) {}
+    }
+    function updateSoundBtn() {
+        const btn = document.getElementById('sound-btn');
+        if (!btn) return;
+        const icon = btn.querySelector('i');
+        icon.className = buddyVoiceOn ? 'fas fa-volume-high' : 'fas fa-volume-xmark';
+        btn.classList.toggle('muted', !buddyVoiceOn);
     }
 
     function updateUserBadge() {
@@ -1460,6 +1671,17 @@ document.addEventListener('DOMContentLoaded', () => {
     userSkipBtn.addEventListener('click', () => { userModal.classList.add('hidden'); inputFieldEl.focus(); });
     userBadge.addEventListener('click', () => { userNameInput.value = currentUserId(); promptForUser(); });
 
+    // Badges modal + sound toggle
+    document.getElementById('badges-btn').addEventListener('click', () => { renderBadges(); badgesModal.classList.remove('hidden'); });
+    document.getElementById('badges-close-btn').addEventListener('click', () => badgesModal.classList.add('hidden'));
+    document.getElementById('sound-btn').addEventListener('click', () => {
+        buddyVoiceOn = !buddyVoiceOn;
+        try { localStorage.setItem('typing.voice', buddyVoiceOn ? 'on' : 'off'); } catch (e) {}
+        if (!buddyVoiceOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+        updateSoundBtn();
+        buddySay(buddyVoiceOn ? 'Voice on! 🔊' : 'Voice off! 🔇', 1600);
+    });
+
     const initAudioOnce = () => { initAudioContext(); document.removeEventListener('click', initAudioOnce); document.removeEventListener('keydown', initAudioOnce); };
     document.addEventListener('click', initAudioOnce);
     document.addEventListener('keydown', initAudioOnce);
@@ -1470,9 +1692,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     loadLesson(gameConfig.startLessonIndex || 0);
     updateUserBadge();
+    updateSoundBtn();
     if (!currentUserId()) promptForUser();
     loadProgress();
-    setTimeout(() => buddySay(pick(BUDDY_LINES.greet), 5000), 900);
+    setTimeout(() => { const g = pick(BUDDY_LINES.greet); buddySay(g, 5000); speak(g); }, 900);
     console.log('Typing trainer initialized.');
 });
     </script>
