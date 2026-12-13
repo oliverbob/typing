@@ -114,6 +114,14 @@ def init_db() -> None:
                 user_id    INTEGER NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
+
+            CREATE TABLE IF NOT EXISTS user_state (
+                user_id     TEXT PRIMARY KEY,
+                last_mode   TEXT NOT NULL DEFAULT 'mission',
+                last_index  INTEGER NOT NULL DEFAULT 0,
+                skill_wpm   REAL NOT NULL DEFAULT 0,
+                updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+            );
             """
         )
         # Lightweight migration: add error-tracking column if missing.
@@ -241,10 +249,20 @@ def weak_profile(user_id: str, max_sessions: int = 25) -> dict:
             data = json.loads(r["errors_json"] or "{}")
         except (json.JSONDecodeError, TypeError):
             continue
-        for c, n in (data.get("chars") or {}).items():
-            char_counts[c] = char_counts.get(c, 0) + int(n)
-        for w, n in (data.get("words") or {}).items():
-            word_counts[w] = word_counts.get(w, 0) + int(n)
+        # chars is stored as {char: count}
+        chars_data = data.get("chars") or {}
+        if isinstance(chars_data, dict):
+            for c, n in chars_data.items():
+                char_counts[c] = char_counts.get(c, 0) + int(n)
+        # words may be stored as a list of words OR {word: count} — handle both
+        words_data = data.get("words") or {}
+        if isinstance(words_data, dict):
+            for w, n in words_data.items():
+                word_counts[w] = word_counts.get(w, 0) + int(n)
+        elif isinstance(words_data, list):
+            for w in words_data:
+                if isinstance(w, str):
+                    word_counts[w] = word_counts.get(w, 0) + 1
     top_chars = sorted(char_counts.items(), key=lambda kv: -kv[1])[:10]
     top_words = sorted(word_counts.items(), key=lambda kv: -kv[1])[:8]
     return {
@@ -677,14 +695,20 @@ def daily_complete(body: CoachIn, user: str = Depends(current_user)):
 
 
 # --------------------------------------------------------------------------
-# Server-side text-to-speech. Primary engine: Piper (natural neural voice).
-# Fallback: espeak-ng (robotic but always present). Fully local — no cloud,
-# so the "your stats never leave this machine" promise still holds.
+# Server-side text-to-speech. Primary engine: Kokoro — a natural, native-
+# sounding neural voice. Fallbacks: Piper, then espeak-ng. Fully local (no
+# cloud), so the "your stats never leave this machine" promise still holds.
 # --------------------------------------------------------------------------
 
 SAY_CACHE_DIR = DATA_DIR / "say_cache"
+KOKORO_MODEL = DATA_DIR / "models" / "kokoro-v1.0.onnx"
+KOKORO_VOICES = DATA_DIR / "models" / "voices.bin"
 PIPER_MODEL = DATA_DIR / "voices" / "en_US-ryan-high.onnx"
+DEFAULT_VOICE = "am_michael"  # natural American male (Kokoro)
 
+_kokoro = None
+_kokoro_tried = False
+_kokoro_lock = threading.Lock()
 _piper_voice = None
 _piper_tried = False
 _piper_lock = threading.Lock()
@@ -693,50 +717,94 @@ _synth_lock = threading.Lock()
 
 class SayIn(BaseModel):
     text: str = Field(..., min_length=1, max_length=600)
-    voice: str = Field("en-us", max_length=16)
-    speed: int = Field(165, ge=80, le=400)
+    voice: str = Field(DEFAULT_VOICE, max_length=24)
+    engine: str = Field("auto", max_length=12)  # auto | kokoro | piper | espeak
+    speed: float = Field(1.0, ge=0.5, le=2.0)
+
+
+def _get_kokoro():
+    """Load the Kokoro model once (lazily). Returns None if unavailable."""
+    global _kokoro, _kokoro_tried
+    if _kokoro_tried:
+        return _kokoro
+    with _kokoro_lock:
+        if _kokoro_tried:
+            return _kokoro
+        try:
+            if KOKORO_MODEL.exists() and KOKORO_VOICES.exists():
+                from kokoro_onnx import Kokoro
+                _kokoro = Kokoro(str(KOKORO_MODEL), str(KOKORO_VOICES))
+                print(f"[tts] Kokoro natural voice loaded ({KOKORO_MODEL.name})")
+            else:
+                print("[tts] Kokoro model missing; falling back")
+                _kokoro = None
+        except Exception as exc:  # noqa: BLE001
+            print(f"[tts] Kokoro unavailable ({exc}); falling back")
+            _kokoro = None
+        _kokoro_tried = True
+    return _kokoro
+
+
+def _kokoro_synth(text, voice, speed):
+    kokoro = _get_kokoro()
+    if kokoro is None:
+        return None
+    try:
+        import io
+        import wave
+        import numpy as np
+        with _synth_lock:
+            samples, sr = kokoro.create(text, voice=voice, speed=speed)
+        data = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(data.tobytes())
+        buf.seek(0)
+        return buf.getvalue()
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _get_piper_voice():
-    """Load the Piper neural voice once (lazily). Returns None if unavailable."""
+    """Load the Piper fallback voice once (lazily). Returns None if unavailable."""
     global _piper_voice, _piper_tried
     if _piper_tried:
         return _piper_voice
     with _piper_lock:
         if _piper_tried:
             return _piper_voice
-        _piper_tried = True
         try:
             if PIPER_MODEL.exists():
                 from piper_tts import PiperVoice
                 _piper_voice = PiperVoice.load(str(PIPER_MODEL))
-                print(f"[tts] Piper neural voice loaded: {PIPER_MODEL.name}")
+                print(f"[tts] Piper fallback voice loaded: {PIPER_MODEL.name}")
             else:
-                print(f"[tts] Piper model missing ({PIPER_MODEL}); using espeak-ng")
+                print("[tts] Piper model missing; espeak-ng only")
         except Exception as exc:  # noqa: BLE001
-            print(f"[tts] Piper unavailable ({exc}); using espeak-ng")
+            print(f"[tts] Piper unavailable ({exc})")
             _piper_voice = None
+        _piper_tried = True
     return _piper_voice
 
 
 def _piper_synth(text):
     import io
     import wave
-    from piper_tts.config import SynthesisConfig
-    # Slightly brisk pacing reads as energetic / adventurous delivery.
-    cfg = SynthesisConfig(length_scale=0.94)
     buf = io.BytesIO()
     with _synth_lock, wave.open(buf, "wb") as wf:
-        _piper_voice.synthesize_wav(text, wf, cfg)
+        _piper_voice.synthesize_wav(text, wf)
     buf.seek(0)
     return buf.getvalue()
 
 
-def _espeak_synth(text, voice, speed):
+def _espeak_synth(text, wpm):
     tmp = SAY_CACHE_DIR / f".espeak_{os.getpid()}_{threading.get_ident()}.wav"
     safe = text if not text.startswith("-") else " " + text
     subprocess.run(
-        ["espeak-ng", "-v", voice, "-s", str(speed), "-w", str(tmp), "--", safe],
+        ["espeak-ng", "-v", "en-us", "-s", str(wpm), "-w", str(tmp), "--", safe],
         check=True, timeout=30,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
@@ -753,23 +821,28 @@ def say(body: SayIn):
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="No text to speak.")
-    # Engine-tagged cache key: bump TTS_ENGINE whenever the voice changes so
-    # stale audio from a previous engine is never served again.
-    TTS_ENGINE = "ryan-v1"
-    key = hashlib.sha1(f"{TTS_ENGINE}|{text}|{body.voice}|{body.speed}".encode()).hexdigest()[:20]
+    # Engine/voice-tagged cache key: bump TTS_ENGINE whenever the voice changes
+    # so stale audio from a previous engine is never served again.
+    TTS_ENGINE = "kokoro-v1"
+    key = hashlib.sha1(
+        f"{TTS_ENGINE}|{body.engine}|{body.voice}|{body.speed}|{text}".encode()
+    ).hexdigest()[:20]
     SAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     out = SAY_CACHE_DIR / f"{key}.wav"
     if not out.exists():
+        engine = (body.engine or "auto").lower()
         data = None
-        voice = _get_piper_voice()
-        if voice is not None:
-            try:
-                data = _piper_synth(text)
-            except Exception:  # noqa: BLE001
-                data = None
+        if engine in ("auto", "kokoro"):
+            data = _kokoro_synth(text, body.voice, body.speed)
+        if data is None and engine in ("auto", "piper"):
+            if _get_piper_voice() is not None:
+                try:
+                    data = _piper_synth(text)
+                except Exception:  # noqa: BLE001
+                    data = None
         if data is None:
             try:
-                data = _espeak_synth(text, body.voice, body.speed)
+                data = _espeak_synth(text, int(body.speed * 165))
             except Exception as exc:  # noqa: BLE001
                 raise HTTPException(status_code=500, detail=f"TTS failed: {exc}")
         tmp = SAY_CACHE_DIR / f"{key}.tmp.wav"
@@ -778,8 +851,8 @@ def say(body: SayIn):
     return FileResponse(out, media_type="audio/wav")
 
 
-# Warm the neural voice in the background so the first spoken line is fast.
-threading.Thread(target=_get_piper_voice, daemon=True).start()
+# Warm the natural voice in the background so the first spoken line is fast.
+threading.Thread(target=_get_kokoro, daemon=True).start()
 
 
 if __name__ == "__main__":
