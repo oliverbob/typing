@@ -722,6 +722,27 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
     .badge-card.unlocked .badge-emoji { filter: none; opacity: 1; }
     .badge-card .badge-name { font-size: 0.78rem; font-weight: 600; display: block; }
     .badge-card .badge-desc { font-size: 0.68rem; opacity: 0.65; display: block; margin-top: 3px; }
+
+    .map-content { max-width: 560px; width: 92%; }
+    .map-content h2 { color: var(--correct-color); margin-top: 0; }
+    .map-hint { opacity: 0.7; font-size: 0.9rem; margin: 0 0 1rem; }
+    #map-trail { display: flex; flex-direction: column; gap: 10px; max-height: 55vh; overflow-y: auto; padding-right: 6px; }
+    .map-stop {
+        display: flex; align-items: center; gap: 14px; text-align: left;
+        background-color: #21252b; border: 2px solid #3b4048; border-radius: 12px;
+        padding: 10px 14px; cursor: pointer; transition: all 0.15s; color: var(--text-color);
+        font-family: var(--font-body); width: 100%;
+    }
+    .map-stop:hover { border-color: var(--main-color); transform: translateX(4px); }
+    .map-node {
+        flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%;
+        background-color: var(--main-color); color: #21252b; font-weight: 700;
+        display: flex; align-items: center; justify-content: center; font-size: 1.1rem;
+    }
+    .map-stop.all-stars .map-node { background-color: #e5c07b; }
+    .map-info { display: flex; flex-direction: column; gap: 2px; }
+    .map-title { font-weight: 600; }
+    .map-stars { color: #e5c07b; letter-spacing: 2px; font-size: 0.95rem; }
     /* ============================================================================ */
     </style>
 </head>
@@ -771,6 +792,9 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
             </button>
             <button id="challenge-btn" title="Gemma generates a challenge tuned to your weak keys and level">
                 <i class="fas fa-bullseye"></i> Challenge
+            </button>
+            <button id="map-btn" class="icon-btn" title="Jungle trail — pick any mission">
+                <i class="fas fa-map-location-dot"></i>
             </button>
             <button id="badges-btn" class="icon-btn" title="View your jungle badges">
                 <i class="fas fa-trophy"></i>
@@ -845,6 +869,17 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
                 <div id="badges-grid"></div>
                 <div class="modal-buttons">
                     <button id="badges-close-btn">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="map-modal" class="modal-overlay hidden">
+            <div class="modal-content map-content">
+                <h2><i class="fas fa-map-location-dot"></i> Jungle Trail</h2>
+                <p class="map-hint">Pick any mission to replay it. Can you earn all 3 stars?</p>
+                <div id="map-trail"></div>
+                <div class="modal-buttons">
+                    <button id="map-close-btn">Close</button>
                 </div>
             </div>
         </div>
@@ -1622,6 +1657,31 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>`).join('');
     }
 
+    // ---- Jungle Trail mission map ----
+    function renderMap() {
+        const trail = document.getElementById('map-trail');
+        if (!trail) return;
+        const stars = getStarMap();
+        trail.innerHTML = lessons.map((l, i) => {
+            const earned = stars[String(i)] || 0;
+            const starStr = '★'.repeat(earned) + '☆'.repeat(3 - earned);
+            return `<button class="map-stop ${earned === 3 ? 'all-stars' : ''}" data-idx="${i}">
+                <span class="map-node">${i + 1}</span>
+                <span class="map-info">
+                    <span class="map-title">${l.title}</span>
+                    <span class="map-stars">${starStr}</span>
+                </span>
+            </button>`;
+        }).join('');
+        trail.querySelectorAll('.map-stop').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const idx = parseInt(btn.dataset.idx, 10);
+                document.getElementById('map-modal').classList.add('hidden');
+                showMissionBriefing(idx);
+            });
+        });
+    }
+
     // ---- Buddy voice (browser speech synthesis, toggleable) ----
     let buddyVoiceOn = true;
     try { buddyVoiceOn = localStorage.getItem('typing.voice') !== 'off'; } catch (e) {}
@@ -1679,6 +1739,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isGamePaused) return;
         const missionModalEl = document.getElementById('mission-modal');
         if (missionModalEl && !missionModalEl.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' || e.code === 'Space') document.getElementById('mission-start-btn').click(); return; }
+        const mapModalEl = document.getElementById('map-modal');
+        if (mapModalEl && !mapModalEl.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape') mapModalEl.classList.add('hidden'); return; }
         if (!userModal.classList.contains('hidden')) { if (e.key === 'Enter') { e.preventDefault(); userSaveBtn.click(); } return; }
         if (!coachModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape' || e.key === 'Enter' || e.code === 'Space') coachCloseBtn.click(); return; }
         if (!resultsModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' && !nextLessonBtn.classList.contains('hidden')) nextLessonBtn.click(); else if (e.key === ' ' || e.code === 'Space' || e.key === 'Tab') tryAgainBtn.click(); return; }
@@ -1733,6 +1795,10 @@ document.addEventListener('DOMContentLoaded', () => {
         updateSoundBtn();
         buddySay(buddyVoiceOn ? 'Voice on! 🔊' : 'Voice off! 🔇', 1600);
     });
+
+    // Jungle Trail map
+    document.getElementById('map-btn').addEventListener('click', () => { renderMap(); document.getElementById('map-modal').classList.remove('hidden'); });
+    document.getElementById('map-close-btn').addEventListener('click', () => document.getElementById('map-modal').classList.add('hidden'));
 
     const initAudioOnce = () => { initAudioContext(); document.removeEventListener('click', initAudioOnce); document.removeEventListener('keydown', initAudioOnce); };
     document.addEventListener('click', initAudioOnce);
