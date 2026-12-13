@@ -4,7 +4,7 @@ Ginto Typing Trainer — backend server.
 
 Serves the typing UI (static/index.html) and provides:
   * SQLite-backed progress tracking (sessions, per-lesson bests, streaks)
-  * A "Gemma Coach" endpoint that asks a local Ollama model for
+  * A "Ginto Coach" endpoint that asks a local Ollama model for
     personalized typing tips based on the user's real stats.
 
 Run:  python3 server.py            (defaults to 127.0.0.1:7865)
@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import sqlite3
+import subprocess
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -225,7 +226,7 @@ def compute_level(best_wpm: float, accuracy: float, streak: int) -> dict:
 
 
 def weak_profile(user_id: str, max_sessions: int = 25) -> dict:
-    """Aggregate missed characters/words across recent sessions for Gemma."""
+    """Aggregate missed characters/words across recent sessions for Ginto."""
     with db() as conn:
         rows = conn.execute(
             "SELECT errors_json FROM sessions WHERE user_id = ? "
@@ -307,7 +308,7 @@ def ollama_chat(messages: list, timeout: int = 120) -> str:
 # --------------------------------------------------------------------------
 
 class SessionIn(BaseModel):
-    lesson_index: int = Field(..., ge=-1)  # -1 = Gemma Challenge
+    lesson_index: int = Field(..., ge=-1)  # -1 = Ginto Challenge
     lesson_title: str = Field("", max_length=200)
     wpm: int = Field(0, ge=0, le=1000)
     accuracy: float = Field(0, ge=0, le=100)
@@ -489,7 +490,7 @@ def coach(body: CoachIn, user: str = Depends(current_user)):
     try:
         reply = ollama_chat(
             [
-                {"role": "system", "content": "You are Gemma, a typing coach."},
+                {"role": "system", "content": "You are Ginto, a typing coach."},
                 {"role": "user", "content": prompt},
             ]
         )
@@ -523,7 +524,7 @@ def _fallback_challenge(progress: dict, weak: dict) -> dict:
     filler = " ".join(words) if words else "the quick brown fox jumps"
     text = f"{filler}. {filler}. " * 2
     return {
-        "title": "Gemma Challenge",
+        "title": "Ginto Challenge",
         "text": text.strip(),
         "target_wpm": max(10, base + 5),
         "target_acc": 95,
@@ -578,7 +579,7 @@ def challenge(body: CoachIn, user: str = Depends(current_user)):
         if difficulty not in ("easy", "medium", "hard"):
             difficulty = "medium"
         challenge_obj = {
-            "title": str(data.get("title", "Gemma Challenge")).strip()[:80] or "Gemma Challenge",
+            "title": str(data.get("title", "Ginto Challenge")).strip()[:80] or "Ginto Challenge",
             "text": text,
             "target_wpm": target_wpm,
             "target_acc": target_acc,
@@ -672,6 +673,49 @@ def daily_complete(body: CoachIn, user: str = Depends(current_user)):
             (user, _today()),
         )
     return {"ok": True}
+
+
+# --------------------------------------------------------------------------
+# Server-side text-to-speech (reliable fallback when the browser has no voices)
+# --------------------------------------------------------------------------
+
+SAY_CACHE_DIR = DATA_DIR / "say_cache"
+
+
+class SayIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=600)
+    voice: str = Field("en-us", max_length=16)
+    speed: int = Field(165, ge=80, le=400)
+
+
+@app.post("/api/say")
+def say(body: SayIn):
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="No text to speak.")
+    key = hashlib.sha1(f"{text}|{body.voice}|{body.speed}".encode()).hexdigest()[:20]
+    SAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    out = SAY_CACHE_DIR / f"{key}.wav"
+    if not out.exists():
+        # Guard against text that begins with '-' being parsed as a flag.
+        safe = text if not text.startswith("-") else " " + text
+        tmp = SAY_CACHE_DIR / f"{key}.tmp.wav"
+        try:
+            subprocess.run(
+                ["espeak-ng", "-v", body.voice, "-s", str(body.speed), "-w", str(tmp), "--", safe],
+                check=True, timeout=30,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            tmp.replace(out)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=f"TTS failed: {exc}")
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except Exception:
+                    pass
+    return FileResponse(out, media_type="audio/wav")
 
 
 if __name__ == "__main__":

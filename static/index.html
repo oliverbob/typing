@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Typing Trainer</title>
+    <title>Ginto Typingmaster</title>
     <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500&family=Poppins:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Inlined typing CSS -->
@@ -41,6 +41,18 @@ body {
     align-items: center;
     gap: 1rem;
 }
+#app-brand {
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 1.05rem;
+    letter-spacing: 0.5px;
+    color: var(--text-color);
+    opacity: 0.85;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+#app-brand .brand-mark { color: var(--main-color); }
 #lesson-info {
     text-align: center;
     margin-bottom: 1rem;
@@ -775,9 +787,49 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         animation: bubble-pop 0.25s ease;
     }
     #gemma-bubble::after {
-        content: ''; position: absolute; bottom: -9px; right: 20px;
-        border: 8px solid transparent; border-top-color: #c678dd;
+        content: '';
+        position: absolute;
+        bottom: -10px;   /* sits at the bubble's bottom border, tail hangs below */
+        right: 20px;
+        width: 0;
+        height: 0;
+        border-left: 8px solid transparent;
+        border-right: 8px solid transparent;
+        border-top: 10px solid #c678dd;
     }
+
+    /* ---- Learn mode: step-by-step per-key curriculum ---- */
+    #learn-btn { background-color: #3a4a5c; }
+    #learn-btn:hover { background-color: #46596e; transform: scale(1.05); }
+    #learn-btn i { color: var(--main-color); }
+    #learn-banner {
+        width: 100%; max-width: 950px; box-sizing: border-box;
+        background-color: #21252b; border: 1px solid var(--main-color);
+        border-radius: 8px; padding: 12px 16px; margin: 0 auto;
+    }
+    .learn-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    #learn-step-label {
+        font-family: var(--font-mono); font-size: 0.75rem; color: var(--main-color);
+        background: rgba(97,175,239,0.12); padding: 2px 8px; border-radius: 10px; white-space: nowrap;
+    }
+    #learn-title { font-size: 1.1rem; color: var(--text-color); }
+    #learn-fingers { font-size: 0.9rem; opacity: 0.85; margin: 8px 0; line-height: 1.5; }
+    #learn-fingers b { color: var(--correct-color); }
+    .learn-nav { display: flex; gap: 8px; margin-top: 6px; }
+    .learn-nav button {
+        background-color: #3b4048; color: var(--text-color); border: none; border-radius: 5px;
+        padding: 6px 14px; font-size: 0.85rem; cursor: pointer; font-family: var(--font-body); transition: background 0.15s;
+    }
+    .learn-nav button:hover { background-color: #4a5058; }
+    .learn-nav button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #learn-next-btn { background-color: var(--main-color); color: #21252b; font-weight: 600; }
+    #learn-next-btn:hover { background-color: #7cc0f5; }
+    /* keyboard keys highlighted for the current learn step */
+    .key.learn-key {
+        background-color: var(--main-color); color: #21252b;
+        box-shadow: 0 0 12px rgba(97,175,239,0.7); transform: translateY(-2px);
+    }
+    .key.learn-key.key-pressed { background-color: var(--correct-color); }
 
     #results-stars { font-size: 2.2rem; letter-spacing: 0.3rem; margin: 0.3rem 0; min-height: 2.4rem; }
     #results-stars .star-earned { color: #e5c07b; text-shadow: 0 0 12px rgba(229, 192, 123, 0.6); }
@@ -834,6 +886,7 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 </head>
 <body>
     <div class="container">
+        <div id="app-brand"><span class="brand-mark">✦</span> Ginto Typingmaster</div>
         <div id="side-widgets">
             <div id="analog-clock">
                 <div id="hour-hand" class="clock-hand"></div>
@@ -854,7 +907,7 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         <div id="lesson-info">
             <h2 id="lesson-title"></h2>
             <div id="lesson-targets"></div>
-            <div id="level-badge" title="Your typing rank — Gemma scales challenges to it">
+            <div id="level-badge" title="Your typing rank — Ginto scales challenges to it">
                 <i id="level-icon" class="fas fa-seedling"></i>
                 <span id="level-name">Novice</span>
                 <span id="level-next"></span>
@@ -883,6 +936,18 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
                 <span class="race-finish">🏁</span>
             </div>
         </div>
+        <div id="learn-banner" class="hidden">
+            <div class="learn-head">
+                <span id="learn-step-label">Step 1 of 9</span>
+                <strong id="learn-title"></strong>
+            </div>
+            <div id="learn-fingers"></div>
+            <div class="learn-nav">
+                <button id="learn-prev-btn"><i class="fas fa-chevron-left"></i> Prev</button>
+                <button id="learn-exit-btn">Exit Learn</button>
+                <button id="learn-next-btn">Next <i class="fas fa-chevron-right"></i></button>
+            </div>
+        </div>
         <div id="text-display"></div>
         <input type="text" id="input-field" autofocus>
 
@@ -891,13 +956,16 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
                 <i class="fas fa-home"></i>
             </a>
             <button id="restart-btn">Restart Lesson</button>
-            <button id="coach-btn" title="Ask Gemma for personalized coaching tips">
+            <button id="learn-btn" class="learn" title="Step-by-step lessons: start with the home row and expand key by key">
+                <i class="fas fa-graduation-cap"></i> Learn
+            </button>
+            <button id="coach-btn" title="Ask Ginto for personalized coaching tips">
                 <i class="fas fa-wand-magic-sparkles"></i> Coach
             </button>
-            <button id="challenge-btn" title="Gemma generates a challenge tuned to your weak keys and level">
+            <button id="challenge-btn" title="Ginto generates a challenge tuned to your weak keys and level">
                 <i class="fas fa-bullseye"></i> Challenge
             </button>
-            <button id="daily-btn" class="daily" title="Today's special Gemma-generated jungle challenge">
+            <button id="daily-btn" class="daily" title="Today's special Ginto-generated jungle challenge">
                 <i class="fas fa-star"></i> Daily
             </button>
             <button id="map-btn" class="icon-btn" title="Jungle trail — pick any mission">
@@ -1017,7 +1085,7 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 
         <div id="coach-modal" class="modal-overlay hidden">
             <div class="modal-content">
-                <h2><i class="fas fa-wand-magic-sparkles"></i>Gemma Coach</h2>
+                <h2><i class="fas fa-wand-magic-sparkles"></i>Ginto Coach</h2>
                 <div id="coach-response"></div>
                 <div id="coach-meta"></div>
                 <div class="modal-buttons">
@@ -1047,7 +1115,7 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         </div>
 
         <!-- Gemma: the vocal AI coach that follows your progress -->
-        <div id="gemma-companion" title="Gemma — your typing coach (she follows your progress!)">
+        <div id="gemma-companion" title="Ginto — your typing coach (follows your progress!)">
             <div id="gemma-bubble" class="hidden"></div>
             <div id="gemma-orb"><span>✦</span></div>
         </div>
@@ -1276,7 +1344,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const lessons = [
         { "title": "Mission 1: Home Row March", "quest": "Roary the lion needs to cross the savanna! Help him march across the home row keys — asdf and jkl — and reach the other side.", "text": "asdf jkl; asdf jkl; a sad lad; a fall; ask a fad; adds a flash; a lass;", "targetWpm": 10, "targetAcc": 90 },
-        { "title": "Mission 2: The Alphabet Trail", "quest": "Bo the warthog mislaid his alphabet snacks all along the trail! Type every letter of the jungle path to find them all.", "text": "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.", "targetWpm": 25, "targetAcc": 98 },
+        { "title": "Mission 2: Easy Jungle Sentences", "quest": "Bo the warthog dropped his snack words all over the trail! Help him by typing these short, easy sentences.", "text": "The cat is big. The dog is small. I see a fox. The fox runs. A log is on a hill. The cat can jump!", "targetWpm": 15, "targetAcc": 95 },
         { "title": "Mission 3: Cheetah Speed Run", "quest": "Race the cheetah! Can you type as fast as the fastest land animal on the plains? Zoom, zoom!", "text": "The ability to type quickly and accurately is a valuable asset in today's digital world.", "targetWpm": 54, "targetAcc": 99 },
         { "title": "Mission 4: Lily Pad Leaps", "quest": "Hop across the lily pads without sinking! Keep those paws bouncing on the home row.", "text": "fall saves flask; half as safe; a dark badge; glad lads; asks a fad; a sad dash;", "targetWpm": 30, "targetAcc": 95 },
         { "title": "Mission 5: High Branch Reach", "quest": "The juiciest fruit grows on the high branches! Stretch your fingers up to the top row and pick it all.", "text": "The quiet typist wrote precise words above the home row, keeping every finger in place.", "targetWpm": 35, "targetAcc": 95 },
@@ -1471,7 +1539,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!lesson) return;
         const finalWpm = parseInt(wpmEl.textContent);
         const finalAcc = parseInt(accuracyEl.textContent);
-        if (resultsTitleEl) resultsTitleEl.textContent = lesson.isChallenge ? "Challenge Complete!" : "Mission Complete";
+        if (resultsTitleEl) resultsTitleEl.textContent = lesson.isLearn ? "Step Complete!" : lesson.isChallenge ? "Challenge Complete!" : "Mission Complete";
         resultsSummaryEl.innerHTML = `Your Speed: <b>${finalWpm} WPM</b> | Your Accuracy: <b>${finalAcc}%</b>`;
         const eff = effectiveTargets(lesson);
         const passed = finalWpm >= eff.wpm && finalAcc >= eff.acc;
@@ -1503,6 +1571,19 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 resultsMessageEl.textContent = `So close! Target was ${eff.wpm} WPM @ ${eff.acc}%. Take another shot.`;
                 resultsMessageEl.className = 'fail';
+            }
+        } else if (lesson.isLearn) {
+            if (passed) {
+                markLearnDone(lesson.learnStep);
+                const isLast = lesson.learnStep >= CURRICULUM.length - 1;
+                resultsMessageEl.textContent = isLast ? "You've learned every key group — amazing work! 🎓" : "Great job! Ready for the next keys?";
+                resultsMessageEl.className = 'pass';
+                nextLessonBtn.textContent = isLast ? "Finish Learning" : "Next Step";
+                nextLessonBtn.classList.remove('hidden');
+            } else {
+                resultsMessageEl.textContent = `Target was ${eff.wpm} WPM @ ${eff.acc}%. Let's try this step again!`;
+                resultsMessageEl.className = 'fail';
+                nextLessonBtn.classList.add('hidden');
             }
         } else {
             if (passed) { resultsMessageEl.textContent = "Excellent! You passed the target."; resultsMessageEl.className = 'pass'; nextLessonBtn.classList.remove('hidden'); }
@@ -1617,7 +1698,8 @@ document.addEventListener('DOMContentLoaded', () => {
     async function recordSession(wpm, accuracy, passed) {
         const lesson = state.activeLesson || lessons[state.currentLessonIndex];
         const isChallenge = !!(lesson && lesson.isChallenge);
-        const lessonIndex = isChallenge ? -1 : state.currentLessonIndex;
+        const isLearn = !!(lesson && lesson.isLearn);
+        const lessonIndex = isChallenge ? -1 : (isLearn ? -3 : state.currentLessonIndex);
         const durationS = sessionStartMs ? (Date.now() - sessionStartMs) / 1000 : 0;
         const user = currentUserId();
         const { chars, words } = computeErrors();
@@ -1714,7 +1796,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderProgress(p) {
         if (!p) return;
-        const passedCount = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && e.passed).length;
+        const passedCount = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && e.passed).length;
         pwStreak.textContent = `${p.streak_days || 0}d`;
         pwBest.textContent = p.best_wpm ? `${p.best_wpm} WPM` : '—';
         pwPassed.textContent = `${passedCount}/${lessons.length}`;
@@ -1764,7 +1846,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const data = await api('/api/coach', { method: 'POST', body: JSON.stringify({ user: user || 'guest' }), timeout: 120000 });
             coachResponseEl.textContent = data.tips;
-            coachMetaEl.textContent = `Generated locally by ${data.coach} — your stats never leave this machine.`;
+            coachMetaEl.textContent = `Spoken by Ginto — your stats never leave this machine.`;
             gemmaSpeak(data.tips, { duration: Math.min(20000, 3000 + data.tips.length * 55) });
         } catch (e) {
             coachResponseEl.className = 'error';
@@ -1868,7 +1950,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function starsKey() { return 'typing.stars'; }
     function getStarMap() { try { return JSON.parse(localStorage.getItem(starsKey())) || {}; } catch (e) { return {}; } }
     function saveStars(n) {
-        if (state.activeLesson && state.activeLesson.isChallenge) return; // no stars for challenges
+        const al = state.activeLesson;
+        if (al && (al.isChallenge || al.isLearn)) return; // no stars for challenges / learn steps
         const map = getStarMap();
         const idx = String(state.currentLessonIndex);
         map[idx] = Math.max(map[idx] || 0, n);
@@ -1890,10 +1973,10 @@ document.addEventListener('DOMContentLoaded', () => {
         { id: 'streak', emoji: '📅', name: 'On a Roll', desc: 'Practice 3 days in a row', test: p => (p.streak_days || 0) >= 3 },
         { id: 'explorer', emoji: '🗺️', name: 'Explorer', desc: 'Pass 4 missions', test: p => countPassed(p) >= 4 },
         { id: 'champion', emoji: '👑', name: 'Jungle Champion', desc: 'Pass every mission', test: p => countPassed(p) >= lessons.length },
-        { id: 'challenge', emoji: '🏆', name: 'Fearless', desc: 'Beat a Gemma challenge', test: () => challengesWon >= 1 },
+        { id: 'challenge', emoji: '🏆', name: 'Fearless', desc: 'Beat a Ginto challenge', test: () => challengesWon >= 1 },
     ];
     function countPassed(p) {
-        return Object.entries((p && p.per_lesson) || {}).filter(([k, e]) => k !== '-1' && e.passed).length;
+        return Object.entries((p && p.per_lesson) || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && e.passed).length;
     }
     function getBadges() { try { return JSON.parse(localStorage.getItem('typing.badges')) || []; } catch (e) { return []; } }
     function checkBadges(progress) {
@@ -1955,18 +2038,195 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // ---- Buddy voice (browser speech synthesis, toggleable) ----
+    // ---- Learn mode: step-by-step, key-by-key curriculum (home row → expanding) ----
+    const CURRICULUM = [
+        {
+            title: 'Left Home Row — A S D F G',
+            keys: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'],
+            fingers: '<b>A</b>=left pinky · <b>S</b>=left ring · <b>D</b>=left middle · <b>F</b>=left index · <b>G</b>=left index. Rest your fingers here and always return home after each tap.',
+            text: 'aaa sss ddd fff ggg · sad dad fad adds · gas, gag, dad · a sad fad · adds, fads, sad',
+            targetWpm: 8, targetAcc: 90,
+        },
+        {
+            title: 'Right Home Row — H J K L ;',
+            keys: ['KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon'],
+            fingers: '<b>H</b>=right index · <b>J</b>=right index · <b>K</b>=right middle · <b>L</b>=right ring · <b>;</b>=right pinky. Your right hand mirrors the left.',
+            text: 'ask a lad · all falls · a flask · hall, lash, half · had a lass · jkl; · hjk l;',
+            targetWpm: 10, targetAcc: 90,
+        },
+        {
+            title: 'Full Home Row + Space',
+            keys: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Space'],
+            fingers: 'Both hands on the home row. Use your <b>thumbs</b> for the space bar. Mix left and right keys smoothly.',
+            text: 'a sad lad asks · add a flask · fall, gash, lash · sad lads, all falls · a flask, a gash',
+            targetWpm: 12, targetAcc: 92,
+        },
+        {
+            title: 'Top Row — Left (Q W E R T)',
+            keys: ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'],
+            fingers: '<b>Q</b>=pinky · <b>W</b>=ring · <b>E</b>=middle · <b>R</b>=index · <b>T</b>=index. Reach up with one finger, then return home.',
+            text: 'west wet tree · are eat rest · water, treat · a wet west · are we? rest, tree',
+            targetWpm: 12, targetAcc: 92,
+        },
+        {
+            title: 'Top Row — Right (Y U I O P)',
+            keys: ['KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP'],
+            fingers: '<b>Y</b>=index · <b>U</b>=index · <b>I</b>=middle · <b>O</b>=ring · <b>P</b>=pinky. The right hand reaches up to the top row.',
+            text: 'you are a typist · your quiet quote · poetry, output, toys · you, your, quiet',
+            targetWpm: 14, targetAcc: 93,
+        },
+        {
+            title: 'Bottom Row — Left (Z X C V B)',
+            keys: ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB'],
+            fingers: '<b>Z</b>=pinky · <b>X</b>=ring · <b>C</b>=middle · <b>V</b>=index · <b>B</b>=index. Reach down, then snap back home.',
+            text: 'exactly, civic, verb, box · vex, buzz, jazz, text · a brave civet, exact box',
+            targetWpm: 14, targetAcc: 93,
+        },
+        {
+            title: 'Bottom Row — Right (N M , . /)',
+            keys: ['KeyN', 'KeyM', 'Comma', 'Period', 'Slash'],
+            fingers: '<b>N</b>=index · <b>M</b>=index · <b>,</b>=middle · <b>.</b>=ring · <b>/</b>=pinky. You now cover the whole keyboard.',
+            text: 'and a man, many names · moment, command, connect · number, mince, connect',
+            targetWpm: 15, targetAcc: 94,
+        },
+        {
+            title: 'Numbers & Symbols',
+            keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'],
+            fingers: 'Use the correct finger for each number-row key. Try typing the numbers without looking down!',
+            text: '123 456 789 0 · call 555 · 2026 · #42 · $18.75 · 9:30 AM · 1-2-3',
+            targetWpm: 12, targetAcc: 90,
+        },
+        {
+            title: 'Review — Pangrams & Flow',
+            keys: [],
+            fingers: 'You know every key! Now build rhythm and flow. Eyes on the screen, not the keyboard.',
+            text: 'the quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump!',
+            targetWpm: 25, targetAcc: 95,
+        },
+    ];
+
+    const learnBanner = document.getElementById('learn-banner');
+    const learnState = { active: false, step: 0 };
+
+    function learnCompleted() { try { return JSON.parse(localStorage.getItem('typing.learn')) || []; } catch (e) { return []; } }
+    function markLearnDone(step) {
+        const done = learnCompleted();
+        if (!done.includes(step)) { done.push(step); try { localStorage.setItem('typing.learn', JSON.stringify(done)); } catch (e) {} }
+    }
+    function highlightLearnKeys(keys) {
+        clearLearnKeys();
+        (keys || []).forEach(code => {
+            const el = document.querySelector(`.key[data-key="${code}"]`);
+            if (el) el.classList.add('learn-key');
+        });
+    }
+    function clearLearnKeys() {
+        document.querySelectorAll('.key.learn-key').forEach(el => el.classList.remove('learn-key'));
+    }
+    function loadLearnStep(step) {
+        if (step < 0 || step >= CURRICULUM.length) return;
+        learnState.step = step;
+        const c = CURRICULUM[step];
+        document.getElementById('learn-step-label').textContent = `Step ${step + 1} of ${CURRICULUM.length}`;
+        document.getElementById('learn-title').textContent = c.title;
+        document.getElementById('learn-fingers').innerHTML = c.fingers;
+        document.getElementById('learn-prev-btn').disabled = (step === 0);
+        document.getElementById('learn-next-btn').disabled = (step === CURRICULUM.length - 1);
+        learnBanner.classList.remove('hidden');
+        highlightLearnKeys(c.keys);
+        startLesson({
+            title: `📚 Step ${step + 1}: ${c.title}`,
+            text: c.text,
+            targetWpm: c.targetWpm,
+            targetAcc: c.targetAcc,
+            isLearn: true,
+            learnStep: step,
+        });
+        inputFieldEl.focus();
+    }
+    function enterLearn(step) {
+        learnState.active = true;
+        loadLearnStep(typeof step === 'number' ? step : 0);
+    }
+    function learnNext() { if (learnState.step < CURRICULUM.length - 1) loadLearnStep(learnState.step + 1); }
+    function learnPrev() { if (learnState.step > 0) loadLearnStep(learnState.step - 1); }
+    function exitLearn() {
+        learnState.active = false;
+        learnBanner.classList.add('hidden');
+        clearLearnKeys();
+        loadLesson(0);
+    }
+    // Resume at the first step the learner hasn't completed yet.
+    function learnStartStep() {
+        const done = learnCompleted();
+        for (let i = 0; i < CURRICULUM.length; i++) { if (!done.includes(i)) return i; }
+        return 0;
+    }
+
+    // ---- Voice engine (browser speech synthesis, toggleable) ----
     let buddyVoiceOn = true;
     try { buddyVoiceOn = localStorage.getItem('typing.voice') !== 'off'; } catch (e) {}
-    function speak(text) {
-        if (!buddyVoiceOn || !('speechSynthesis' in window)) return;
-        try {
-            const u = new SpeechSynthesisUtterance(text);
-            u.rate = 1.05; u.pitch = 1.15; u.volume = 0.9;
-            window.speechSynthesis.cancel();
-            window.speechSynthesis.speak(u);
-        } catch (e) {}
+
+    // Voices load asynchronously in most browsers; cache them when ready.
+    let cachedVoices = [];
+    function refreshVoices() {
+        if (!('speechSynthesis' in window)) return;
+        const v = window.speechSynthesis.getVoices();
+        if (v && v.length) cachedVoices = v;
     }
+    if ('speechSynthesis' in window) {
+        refreshVoices();
+        window.speechSynthesis.onvoiceschanged = refreshVoices;
+    }
+    function pickVoice() {
+        if (!cachedVoices.length) refreshVoices();
+        const en = cachedVoices.filter(v => /^en/i.test(v.lang || ''));
+        const pool = en.length ? en : cachedVoices;
+        return pool.find(v => /natural|google|samantha|daniel|karen|moira|zira/i.test(v.name)) || pool[0] || null;
+    }
+    // Robust speak: pick a real voice, set lang, resume (Chrome pause bug), cancel-then-speak.
+    let currentServerAudio = null;
+    function playServerSpeech(text) {
+        if (currentServerAudio) { try { currentServerAudio.pause(); } catch (e) {} currentServerAudio = null; }
+        fetch(API_BASE + '/api/say', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: String(text).slice(0, 600) }),
+        })
+            .then(r => { if (!r.ok) throw new Error('say ' + r.status); return r.blob(); })
+            .then(blob => {
+                const url = URL.createObjectURL(blob);
+                const audio = new Audio(url);
+                currentServerAudio = audio;
+                audio.play().catch(() => {});
+                audio.onended = () => { URL.revokeObjectURL(url); if (currentServerAudio === audio) currentServerAudio = null; };
+            })
+            .catch(() => {});
+    }
+    function speakRobust(text, opts) {
+        opts = opts || {};
+        if (!buddyVoiceOn) return false;
+        // Prefer a native browser voice when one exists (instant + natural).
+        const v = ('speechSynthesis' in window) ? pickVoice() : null;
+        if (v) {
+            try {
+                const synth = window.speechSynthesis;
+                synth.cancel();
+                const u = new SpeechSynthesisUtterance(text);
+                u.voice = v; u.lang = v.lang;
+                u.rate = opts.rate != null ? opts.rate : 1.05;
+                u.pitch = opts.pitch != null ? opts.pitch : 1.1;
+                u.volume = opts.volume != null ? opts.volume : 0.95;
+                synth.resume();
+                synth.speak(u);
+                return true;
+            } catch (e) { /* fall through to server TTS */ }
+        }
+        // Fallback: server-side TTS (works even when the browser has no voices).
+        playServerSpeech(text);
+        return true;
+    }
+    function speak(text) { speakRobust(text, { rate: 1.05, pitch: 1.15 }); }
 
     // ---- Gemma: the vocal AI coach that follows your progress ----
     const gemmaCompanion = document.getElementById('gemma-companion');
@@ -1990,13 +2250,8 @@ document.addEventListener('DOMContentLoaded', () => {
             clearTimeout(gemmaCompanion._speakT);
             gemmaCompanion._speakT = setTimeout(() => gemmaCompanion.classList.remove('speaking'), opts.duration || 5200);
         }
-        if (opts.speak !== false && buddyVoiceOn && ('speechSynthesis' in window)) {
-            try {
-                const u = new SpeechSynthesisUtterance(text);
-                u.rate = 1.0; u.pitch = 1.3; u.volume = 0.95;
-                window.speechSynthesis.cancel();
-                window.speechSynthesis.speak(u);
-            } catch (e) {}
+        if (opts.speak !== false) {
+            speakRobust(text, { rate: 1.0, pitch: 1.3, volume: 0.95 });
         }
     }
 
@@ -2086,7 +2341,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const btn = challengeBtn;
         btn.disabled = true;
         const orig = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Gemma…';
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Ginto…';
         try {
             const data = await api('/api/challenge', { method: 'POST', body: JSON.stringify({ user: user || 'guest' }), timeout: 90000 });
             const c = data.challenge;
@@ -2258,7 +2513,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     restartBtn.addEventListener('click', () => loadLesson(restartBtn.textContent === "Start Over" ? 0 : state.currentLessonIndex));
     tryAgainBtn.addEventListener('click', () => loadLesson(state.currentLessonIndex));
-    nextLessonBtn.addEventListener('click', () => showMissionBriefing(state.currentLessonIndex + 1));
+    nextLessonBtn.addEventListener('click', () => {
+        const al = state.activeLesson;
+        if (al && al.isLearn) {
+            if (al.learnStep >= CURRICULUM.length - 1) exitLearn();
+            else learnNext();
+        } else {
+            showMissionBriefing(state.currentLessonIndex + 1);
+        }
+    });
 
     // Mission briefing "Let's Go!" button
     document.getElementById('mission-start-btn').addEventListener('click', () => {
@@ -2275,6 +2538,12 @@ document.addEventListener('DOMContentLoaded', () => {
         panel.classList.add('celebrating');
         clearTimeout(panel._celT);
         panel._celT = setTimeout(() => panel.classList.remove('celebrating'), 1500);
+    });
+
+    // Click Ginto's orb → she speaks aloud (handy audio test)
+    const gintoOrb = document.getElementById('gemma-orb');
+    if (gintoOrb) gintoOrb.addEventListener('click', () => {
+        gemmaSpeak("Hi, I'm Ginto! I follow your typing and cheer you on. Click me anytime to hear from me.", { duration: 6000 });
     });
 
     // --- v2 wiring ---
@@ -2305,6 +2574,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('map-btn').addEventListener('click', () => { renderMap(); document.getElementById('map-modal').classList.remove('hidden'); });
     document.getElementById('map-close-btn').addEventListener('click', () => document.getElementById('map-modal').classList.add('hidden'));
 
+    // Learn mode (step-by-step per-key curriculum)
+    document.getElementById('learn-btn').addEventListener('click', () => enterLearn(learnStartStep()));
+    document.getElementById('learn-prev-btn').addEventListener('click', learnPrev);
+    document.getElementById('learn-next-btn').addEventListener('click', learnNext);
+    document.getElementById('learn-exit-btn').addEventListener('click', exitLearn);
+
     // Difficulty picker
     document.querySelectorAll('.diff-opt').forEach(b => b.addEventListener('click', () => setDifficulty(b.dataset.diff)));
     updateDifficultyUI();
@@ -2332,7 +2607,7 @@ document.addEventListener('DOMContentLoaded', () => {
         loadProgress();
     })();
     setTimeout(() => { const g = pick(BUDDY_LINES.greet); buddySay(g, 5000); speak(g); }, 900);
-    setTimeout(() => gemmaSpeak("Hi, I'm Gemma! I'll follow your typing and cheer you on. ✦", { speak: false, duration: 6000 }), 2600);
+    setTimeout(() => gemmaSpeak("Hi, I'm Ginto! I'll follow your typing and cheer you on. ✦", { speak: false, duration: 6000 }), 2600);
     console.log('Typing trainer initialized.');
 });
     </script>
