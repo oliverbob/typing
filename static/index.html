@@ -606,6 +606,15 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         color: var(--main-color);
     }
     #level-badge #level-next { opacity: 0.7; font-weight: 400; font-size: 0.78rem; }
+    #difficulty-picker { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; }
+    .diff-label { font-size: 0.8rem; opacity: 0.7; margin-right: 2px; }
+    .diff-opt {
+        background-color: #3b4048; color: var(--text-color); border: 1px solid transparent;
+        border-radius: 14px; padding: 4px 12px; font-size: 0.8rem; cursor: pointer;
+        font-family: var(--font-body); transition: all 0.15s;
+    }
+    .diff-opt:hover { background-color: #4a5058; }
+    .diff-opt.active { background-color: var(--main-color); color: #21252b; font-weight: 600; border-color: var(--main-color); }
     #challenge-btn { background-color: #2f4a3a; }
     #challenge-btn:hover { background-color: #3a5c48; transform: scale(1.05); }
     #challenge-btn i { color: var(--correct-color); }
@@ -772,6 +781,12 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
                 <i id="level-icon" class="fas fa-seedling"></i>
                 <span id="level-name">Novice</span>
                 <span id="level-next"></span>
+            </div>
+            <div id="difficulty-picker" title="Choose your challenge level">
+                <span class="diff-label"><i class="fas fa-gauge-high"></i> Difficulty</span>
+                <button class="diff-opt" data-diff="easy">🌱 Easy</button>
+                <button class="diff-opt" data-diff="normal">🌿 Normal</button>
+                <button class="diff-opt" data-diff="hard">🔥 Hard</button>
             </div>
         </div>
         <div class="stats">
@@ -1173,7 +1188,8 @@ document.addEventListener('DOMContentLoaded', () => {
         comboCount = 0; prevInputLen = 0;
         if (comboDisplayEl) comboDisplayEl.classList.add('hidden');
         lessonTitleEl.textContent = lesson.title;
-        lessonTargetsEl.innerHTML = `Targets: <b>${lesson.targetWpm} WPM</b> | <b>${lesson.targetAcc}% ACC</b>`;
+        const eff = effectiveTargets(lesson);
+        lessonTargetsEl.innerHTML = `Targets: <b>${eff.wpm} WPM</b> | <b>${eff.acc}% ACC</b>`;
         wpmEl.textContent = "0";
         accuracyEl.textContent = "100";
         inputFieldEl.value = "";
@@ -1276,13 +1292,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const finalAcc = parseInt(accuracyEl.textContent);
         if (resultsTitleEl) resultsTitleEl.textContent = lesson.isChallenge ? "Challenge Complete!" : "Mission Complete";
         resultsSummaryEl.innerHTML = `Your Speed: <b>${finalWpm} WPM</b> | Your Accuracy: <b>${finalAcc}%</b>`;
-        const passed = finalWpm >= lesson.targetWpm && finalAcc >= lesson.targetAcc;
+        const eff = effectiveTargets(lesson);
+        const passed = finalWpm >= eff.wpm && finalAcc >= eff.acc;
         // Star rating: 1 = passed, 2 = strong, 3 = outstanding
         let stars = 0;
         if (passed) {
             stars = 1;
-            const strong = finalWpm >= lesson.targetWpm * 1.10 && finalAcc >= Math.min(100, lesson.targetAcc + 1);
-            const outstanding = finalWpm >= lesson.targetWpm * 1.25 && finalAcc >= 98;
+            const strong = finalWpm >= eff.wpm * 1.10 && finalAcc >= Math.min(100, eff.acc + 1);
+            const outstanding = finalWpm >= eff.wpm * 1.25 && finalAcc >= 98;
             if (strong) stars = 2;
             if (outstanding) stars = 3;
         }
@@ -1296,7 +1313,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 resultsMessageEl.className = 'pass';
                 showToast("Challenge complete — nice typing!", "success");
             } else {
-                resultsMessageEl.textContent = `So close! Target was ${lesson.targetWpm} WPM @ ${lesson.targetAcc}%. Take another shot.`;
+                resultsMessageEl.textContent = `So close! Target was ${eff.wpm} WPM @ ${eff.acc}%. Take another shot.`;
                 resultsMessageEl.className = 'fail';
             }
         } else {
@@ -1445,6 +1462,39 @@ document.addEventListener('DOMContentLoaded', () => {
         return { name: cur[1], icon: cur[2], next };
     }
 
+    // ---- Difficulty picker: scales mission targets ----
+    const DIFFICULTY = {
+        easy:   { wpm: 0.75, acc: -3 },
+        normal: { wpm: 1.0,  acc: 0 },
+        hard:   { wpm: 1.3,  acc: 2 },
+    };
+    let difficulty = 'normal';
+    try { difficulty = localStorage.getItem('typing.difficulty') || 'normal'; } catch (e) {}
+    if (!DIFFICULTY[difficulty]) difficulty = 'normal';
+    function effectiveTargets(lesson) {
+        const d = DIFFICULTY[difficulty] || DIFFICULTY.normal;
+        return {
+            wpm: Math.max(5, Math.round((lesson.targetWpm || 0) * d.wpm)),
+            acc: Math.max(80, Math.min(99, Math.round((lesson.targetAcc || 90) + d.acc))),
+        };
+    }
+    function updateDifficultyUI() {
+        document.querySelectorAll('.diff-opt').forEach(b => b.classList.toggle('active', b.dataset.diff === difficulty));
+    }
+    function setDifficulty(diff) {
+        if (!DIFFICULTY[diff]) return;
+        difficulty = diff;
+        try { localStorage.setItem('typing.difficulty', diff); } catch (e) {}
+        updateDifficultyUI();
+        const lesson = state.activeLesson;
+        if (lesson && !lesson.isChallenge) {
+            const eff = effectiveTargets(lesson);
+            lessonTargetsEl.innerHTML = `Targets: <b>${eff.wpm} WPM</b> | <b>${eff.acc}% ACC</b>`;
+        }
+        const line = diff === 'hard' ? 'Hard mode! Roar some speed! 🔥' : diff === 'easy' ? 'Easy does it. 🌱' : "Let's type! 🌿";
+        buddySay(line, 2500);
+    }
+
     function renderProgress(p) {
         if (!p) return;
         const passedCount = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && e.passed).length;
@@ -1465,7 +1515,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const lesson = state.activeLesson || lessons[state.currentLessonIndex];
         if (lesson && !lesson.isChallenge) {
             const entry = (p.per_lesson || {})[String(state.currentLessonIndex)];
-            lessonTargetsEl.innerHTML = `Targets: <b>${lesson.targetWpm} WPM</b> | <b>${lesson.targetAcc}% ACC</b>` +
+            const eff = effectiveTargets(lesson);
+            lessonTargetsEl.innerHTML = `Targets: <b>${eff.wpm} WPM</b> | <b>${eff.acc}% ACC</b>` +
                 (entry && entry.passed ? ' &nbsp;<span class="passed-mark"><i class="fas fa-check"></i> Passed</span>' : '');
         }
     }
@@ -1584,7 +1635,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const starStr = earned ? ' ' + '★'.repeat(earned) + '☆'.repeat(3 - earned) : '';
         document.getElementById('mission-title').innerHTML = lesson.title + (earned ? `<span style="color:#e5c07b;font-size:0.9em;">${starStr}</span>` : '');
         document.getElementById('mission-quest').textContent = lesson.quest || 'Type the passage to complete the mission!';
-        document.getElementById('mission-targets').innerHTML = `Target: <b>${lesson.targetWpm} WPM</b> &nbsp;·&nbsp; <b>${lesson.targetAcc}% accuracy</b>`;
+        const effB = effectiveTargets(lesson);
+        document.getElementById('mission-targets').innerHTML = `Target: <b>${effB.wpm} WPM</b> &nbsp;·&nbsp; <b>${effB.acc}% accuracy</b>`;
         modal.classList.remove('hidden');
         inputFieldEl.blur();
         buddySay(pick(BUDDY_LINES.mission), 3000);
@@ -1799,6 +1851,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Jungle Trail map
     document.getElementById('map-btn').addEventListener('click', () => { renderMap(); document.getElementById('map-modal').classList.remove('hidden'); });
     document.getElementById('map-close-btn').addEventListener('click', () => document.getElementById('map-modal').classList.add('hidden'));
+
+    // Difficulty picker
+    document.querySelectorAll('.diff-opt').forEach(b => b.addEventListener('click', () => setDifficulty(b.dataset.diff)));
+    updateDifficultyUI();
 
     const initAudioOnce = () => { initAudioContext(); document.removeEventListener('click', initAudioOnce); document.removeEventListener('keydown', initAudioOnce); };
     document.addEventListener('click', initAudioOnce);
