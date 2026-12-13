@@ -1349,6 +1349,14 @@ document.addEventListener('DOMContentLoaded', () => {
         confettiBurst(24);
     }
 
+    function recordCelebration(wpm, prevBest) {
+        showToast(`🎉 NEW RECORD! ${wpm} WPM (previous best ${prevBest})`, 'success');
+        buddySay(`New personal best — ${wpm} words per minute!`, 4000);
+        confettiBurst(130);
+        playSuperStarSound();
+        speak(`New record! ${wpm} words per minute!`);
+    }
+
     // ---- Cheetah Race: Bo vs. a ghost running at target pace ----
     const raceTrack = document.getElementById('race-track');
     const runnerPlayer = document.getElementById('runner-player');
@@ -2080,9 +2088,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (missionModalEl && !missionModalEl.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' || e.code === 'Space') document.getElementById('mission-start-btn').click(); return; }
         const mapModalEl = document.getElementById('map-modal');
         if (mapModalEl && !mapModalEl.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape') mapModalEl.classList.add('hidden'); return; }
+        if (typeof badgesModal !== 'undefined' && badgesModal && !badgesModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape') badgesModal.classList.add('hidden'); return; }
         if (!userModal.classList.contains('hidden')) { if (e.key === 'Enter') { e.preventDefault(); authLoginBtn.click(); } return; }
         if (!coachModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape' || e.key === 'Enter' || e.code === 'Space') coachCloseBtn.click(); return; }
         if (!resultsModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' && !nextLessonBtn.classList.contains('hidden')) nextLessonBtn.click(); else if (e.key === ' ' || e.code === 'Space' || e.key === 'Tab') tryAgainBtn.click(); return; }
+        // Safety net: if focus drifted (e.g. after closing Coach), pull it back so typing always lands.
+        if (document.activeElement !== inputFieldEl) inputFieldEl.focus();
         if (e.key === 'Tab' && document.activeElement === inputFieldEl) { e.preventDefault(); const start = inputFieldEl.selectionStart; inputFieldEl.value = inputFieldEl.value.substring(0, start) + ' ' + inputFieldEl.value.substring(start); inputFieldEl.selectionStart = inputFieldEl.selectionEnd = start + 1; inputFieldEl.dispatchEvent(new Event('input', { bubbles: true })); playKeySound('space'); return; }
         if (document.activeElement === inputFieldEl) { let keyType = 'normal'; if (e.key === 'Backspace') keyType = 'backspace'; else if (e.key === ' ' || e.code === 'Space') keyType = 'space'; else if (e.key === 'Enter') keyType = 'enter'; else if (e.key.length === 1) keyType = 'letter'; if (keyType !== 'normal' || (e.key.length === 1 && !e.ctrlKey && !e.altKey)) playKeySound(keyType); }
         const keyElement = document.querySelector(`.key[data-key="${e.code}"]`); if (keyElement) keyElement.classList.add('key-pressed');
@@ -2119,7 +2130,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- v2 wiring ---
     coachBtn.addEventListener('click', askCoach);
-    coachCloseBtn.addEventListener('click', () => coachModal.classList.add('hidden'));
+    coachCloseBtn.addEventListener('click', () => { coachModal.classList.add('hidden'); inputFieldEl.focus(); });
     challengeBtn.addEventListener('click', startChallenge);
     dailyBtn.addEventListener('click', startDaily);
     authLoginBtn.addEventListener('click', submitAuth);
