@@ -1,0 +1,17 @@
+[Unit]
+Description=Ginto Typing Trainer (UI + SQLite progress + Gemma coach)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/repo/typing
+ExecStart=%h/repo/typing/run.sh
+Restart=on-failure
+RestartSec=3
+Environment=TYPING_HOST=127.0.0.1
+Environment=TYPING_PORT=7865
+Environment=OLLAMA_URL=http://127.0.0.1:11434
+Environment=TYPING_COACH_MODEL=gemma4:latest
+
+[Install]
+WantedBy=default.target
