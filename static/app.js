@@ -909,7 +909,8 @@ document.addEventListener('DOMContentLoaded', () => {
         encourage: ["Almost! Roary believes in you!", "Bo tripped too — try once more!", "Every typo is just a bump on the trail!", "You've got this, friend. Go again!", "Shake it off — the jungle roots for you!"],
         mission: ["New mission, buddy!", "Onward to the next adventure!", "Bo packed his snacks. Let's move!", "Roary spotted our next challenge!"],
         go: ["Type it out!", "Show them those typing skills!", "Let's roar!", "Go, go, GO!"],
-        tickle: ["Hehe, that tickles!", "Roary says: keep typing!", "Bo likes you!", "Less tickling, more typing!"]
+        tickle: ["Hehe, that tickles!", "Roary says: keep typing!", "Bo likes you!", "Less tickling, more typing!"],
+        bo: ["Bo says: snort! Let's type!", "Bo is hungry... for VICTORY!", "Bo waddled all this way to cheer you!", "Don't mind Bo, he's just excited!", "Bo says: mud nap later, typing now!", "Bo tripped over a root. He's fine!"]
     };
     function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
@@ -1257,6 +1258,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 { text: String(item.text).slice(0, 600) },
                 item.voice ? { voice: item.voice } : {},
                 item.speed ? { speed: item.speed } : {},
+                item.pitch != null ? { pitch: item.pitch } : {},
             )),
         })
             .then(r => { if (!r.ok) throw new Error('say ' + r.status); return r.blob(); })
@@ -1273,12 +1275,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     function playServerSpeech(text, opts) {
         opts = opts || {};
-        tomSpeechQueue.push({ text: text, gen: tomGeneration, voice: opts.voice || null, speed: opts.speed || null });
+        tomSpeechQueue.push({ text: text, gen: tomGeneration, voice: opts.voice || null, speed: opts.speed || null, pitch: opts.pitch != null ? opts.pitch : null });
         tomPlayNext();
     }
     // Roary the lion speaks with his own deep, rumbly server voice.
     function roarSpeak(text) {
         playServerSpeech(text, { voice: "norman", speed: 0.85 });
+    }
+    // Bo the warthog speaks in a low, wobbly version of the same voice.
+    function boSpeak(text) {
+        playServerSpeech(text, { voice: "norman", speed: 1.0, pitch: 0.7 });
     }
     function speakRobust(text, opts) {
         opts = opts || {};
@@ -1674,16 +1680,52 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Poke the buddies: Roary answers out loud in his deep lion voice.
-    document.getElementById('buddy-panel').addEventListener('click', () => {
-        const line = pick(BUDDY_LINES.tickle);
-        buddySay(line, 2200);
-        roarSpeak(line);
+    function buddyCelebratePulse() {
         const panel = document.getElementById('buddy-panel');
         panel.classList.remove('celebrating');
         panel.classList.add('celebrating');
         clearTimeout(panel._celT);
         panel._celT = setTimeout(() => panel.classList.remove('celebrating'), 1500);
+    }
+    document.getElementById('buddy-panel').addEventListener('click', () => {
+        const line = pick(BUDDY_LINES.tickle);
+        buddySay(line, 2200);
+        roarSpeak(line);
+        buddyCelebratePulse();
     });
+    // Bo the warthog talks too — click him directly for his wobbly voice.
+    const buddyHog = document.getElementById('buddy-hog');
+    if (buddyHog) buddyHog.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const line = pick(BUDDY_LINES.tickle.concat(BUDDY_LINES.bo));
+        buddySay(line, 2200);
+        boSpeak(line);
+        buddyCelebratePulse();
+    });
+
+    // Idle chatter: Roary & Bo keep talking to each other while you type.
+    const BUDDY_CHAT = [
+        ["Roary: Bo, your typing form is improving!", "Bo: And Roary, your roars are getting scarier!"],
+        ["Bo: Do you think the cheetah can type 100 WPM?", "Roary: No. But I can ROAR 100 times!"],
+        ["Roary: Stay focused, typist!", "Bo: I'm focused. On snacks."],
+        ["Bo: My snout smells victory!", "Roary: That's mud, Bo."],
+        ["Roary: One more mission, then a lion nap.", "Bo: A lion nap sounds perfect."]
+    ];
+    let buddyChatIdx = Math.floor(Math.random() * BUDDY_CHAT.length);
+    let lastBuddyChat = Date.now();
+    setInterval(() => {
+        if (!buddyVoiceOn) return;
+        if (document.hidden) return;
+        if (Date.now() - lastBuddyChat < 45000) return; // don't interrupt recent activity
+        const bubble = document.getElementById('buddy-speech');
+        if (bubble && !bubble.classList.contains('hidden')) return; // someone's already talking
+        lastBuddyChat = Date.now();
+        const [l1, l2] = BUDDY_CHAT[buddyChatIdx % BUDDY_CHAT.length];
+        buddyChatIdx++;
+        buddySay(l1, 2600);
+        roarSpeak(l1);
+        setTimeout(() => { buddySay(l2, 2600); boSpeak(l2); }, 3200);
+    }, 10000);
 
     // Click Tom's orb → he greets (bubble + voice). He never speaks unprompted.
     const tomOrb = document.getElementById('gemma-orb');

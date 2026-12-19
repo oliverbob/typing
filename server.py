@@ -829,6 +829,7 @@ class SayIn(BaseModel):
     voice: str = Field(DEFAULT_VOICE, max_length=24)
     engine: str = Field("auto", max_length=12)  # auto | kokoro | piper | espeak
     speed: float = Field(1.0, ge=0.5, le=2.0)
+    pitch: float = Field(1.0, ge=0.5, le=2.0)  # resample-based pitch shift
 
 
 def _get_kokoro():
@@ -899,7 +900,31 @@ def _get_piper_voice(voice: str = DEFAULT_PIPER_VOICE):
     return _piper_voices.get(key)
 
 
-def _piper_synth(text, voice: str = DEFAULT_PIPER_VOICE):
+def _pitch_shift_wav(data: bytes, pitch: float) -> bytes:
+    """Cheap pitch shift via resampling: pitch<1 -> lower & slower-sounding."""
+    if abs(pitch - 1.0) < 0.01:
+        return data
+    import io
+    import wave
+    try:
+        src = wave.open(io.BytesIO(data), "rb")
+        params = src.getparams()
+        frames = src.readframes(params.nframes)
+        src.close()
+        out_sr = max(8000, int(params.framerate * pitch))
+        out = io.BytesIO()
+        wf = wave.open(out, "wb")
+        wf.setnchannels(params.nchannels)
+        wf.setsampwidth(params.sampwidth)
+        wf.setframerate(out_sr)
+        wf.writeframes(frames)
+        wf.close()
+        return out.getvalue()
+    except Exception:  # noqa: BLE001
+        return data
+
+
+def _piper_synth(text, voice: str = DEFAULT_PIPER_VOICE, pitch: float = 1.0):
     import io
     import wave
     vp = _get_piper_voice(voice)
@@ -909,7 +934,7 @@ def _piper_synth(text, voice: str = DEFAULT_PIPER_VOICE):
     with _synth_lock, wave.open(buf, "wb") as wf:
         vp.synthesize_wav(text, wf)
     buf.seek(0)
-    return buf.getvalue()
+    return _pitch_shift_wav(buf.getvalue(), pitch)
 
 
 def _espeak_synth(text, wpm):
@@ -938,7 +963,7 @@ def say(body: SayIn, request: Request):
     # so stale audio from a previous engine is never served again.
     TTS_ENGINE = "kokoro-v2"
     key = hashlib.sha1(
-        f"{TTS_ENGINE}|{body.engine}|{body.voice}|{body.speed}|{text}".encode()
+        f"{TTS_ENGINE}|{body.engine}|{body.voice}|{body.speed}|{body.pitch}|{text}".encode()
     ).hexdigest()[:20]
     SAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     out = SAY_CACHE_DIR / f"{key}.wav"
@@ -949,7 +974,7 @@ def say(body: SayIn, request: Request):
             data = _kokoro_synth(text, body.voice, body.speed)
         if data is None and engine in ("auto", "piper"):
             try:
-                data = _piper_synth(text, body.voice if body.voice in PIPER_VOICES else DEFAULT_PIPER_VOICE)
+                data = _piper_synth(text, body.voice if body.voice in PIPER_VOICES else DEFAULT_PIPER_VOICE, body.pitch)
             except Exception:  # noqa: BLE001
                 data = None
         if data is None:
