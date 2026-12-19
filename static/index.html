@@ -109,6 +109,24 @@
             <button id="theme-btn" class="icon-btn" title="Change background theme">
                 <i class="fas fa-palette"></i>
             </button>
+            <button id="hint-btn" class="icon-btn" title="Hint (H): Tom reveals the next word">
+                <i class="fas fa-lightbulb"></i>
+            </button>
+            <button id="custom-btn" class="icon-btn" title="Type your own text">
+                <i class="fas fa-pen"></i>
+            </button>
+            <button id="pit-btn" class="icon-btn" title="Pit mode: one wrong letter and you fall!">
+                <i class="fas fa-triangle-exclamation"></i>
+            </button>
+        </div>
+
+        <!-- Tom pet widget -->
+        <div id="pet-widget" title="Tom's pet — practice to help it grow!">
+            <div id="pet-avatar">🥚</div>
+            <div id="pet-info">
+                <div id="pet-name">Tom's Egg</div>
+                <div id="pet-bar"><div id="pet-fill"></div></div>
+            </div>
         </div>
 
         <!-- Keyboard UI (inline) -->
@@ -191,6 +209,29 @@
             </div>
         </div>
 
+        <div id="custom-modal" class="modal-overlay hidden">
+            <div class="modal-content">
+                <h2><i class="fas fa-pen"></i> Type Your Own Text</h2>
+                <textarea id="custom-text-input" placeholder="Paste or type anything you want to practice&hellip;" spellcheck="false"></textarea>
+                <p class="modal-hint">Tom will turn it into a mission &mdash; targets scale with its length.</p>
+                <div class="modal-buttons">
+                    <button id="custom-start-btn">Start Mission</button>
+                    <button id="custom-cancel-btn" class="secondary">Cancel</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="pit-modal" class="modal-overlay hidden">
+            <div class="modal-content">
+                <h2><i class="fas fa-triangle-exclamation"></i> Pit Mode</h2>
+                <p class="modal-hint">Cross the pit bridges! Every wrong letter crumbles a bridge &mdash; lose all 3 and you fall. 100% accuracy gets bonus stars. How far can you go?</p>
+                <div class="modal-buttons">
+                    <button id="pit-start-btn"><i class="fas fa-play"></i> Jump In</button>
+                    <button id="pit-cancel-btn" class="secondary">Cancel</button>
+                </div>
+            </div>
+        </div>
+
         <div id="toast-notification">
             <i id="toast-icon"></i>
             <p id="toast-message"></p>
@@ -249,7 +290,7 @@
         <!-- Gemma: the vocal AI coach that follows your progress -->
         <div id="gemma-companion" title="Tom — your typing coach (follows your progress!)">
             <div id="gemma-bubble" class="hidden"></div>
-            <div id="gemma-orb"><span>✦</span></div>
+            <div id="gemma-orb"><span>🦊</span></div>
         </div>
 
         <div id="confetti-zone"></div>

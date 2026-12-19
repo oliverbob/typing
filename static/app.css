@@ -933,3 +933,41 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 .theme-swatch[data-theme="forest"]{ background: #1f3325; }
 .theme-swatch[data-theme="sunset"]{ background: #3d1f33; }
 .theme-swatch[data-theme="paper"] { background: #e8e0cf; }
+
+    /* ---- Tom's pet widget ---- */
+    #pet-widget {
+        position: fixed; left: 18px; bottom: 18px; z-index: 60;
+        display: flex; align-items: center; gap: 10px;
+        background: var(--panel-color); border: 2px solid var(--main-color);
+        border-radius: 16px; padding: 8px 14px 8px 10px; cursor: pointer;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.35); user-select: none;
+    }
+    #pet-avatar { font-size: 1.9rem; line-height: 1; animation: pet-bob 2.6s ease-in-out infinite; }
+    #pet-widget.pet-celebrate #pet-avatar { animation: pet-spin 0.9s ease; }
+    @keyframes pet-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+    @keyframes pet-spin { 0% { transform: scale(1) rotate(0); } 50% { transform: scale(1.5) rotate(360deg); } 100% { transform: scale(1) rotate(0); } }
+    #pet-name { font-size: 0.75rem; font-weight: 600; color: var(--text-color); margin-bottom: 4px; white-space: nowrap; }
+    #pet-bar { width: 90px; height: 7px; border-radius: 4px; background: rgba(127,127,127,0.25); overflow: hidden; }
+    #pet-fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, var(--main-color), var(--correct-color)); transition: width 0.4s ease; }
+
+    /* ---- Hint bubble on the next word ---- */
+    .hint-glow { background: rgba(242, 166, 90, 0.35); border-radius: 4px; box-shadow: 0 0 0 2px rgba(242, 166, 90, 0.5); }
+
+    /* ---- Pit mode HUD ---- */
+    #pit-hud {
+        display: flex; align-items: center; justify-content: center; gap: 18px;
+        font-size: 1.05rem; margin: 6px 0;
+    }
+    #pit-hud .pit-lives { letter-spacing: 4px; font-size: 1.2rem; }
+    #pit-hud .pit-score { font-weight: 600; color: var(--main-color); }
+    #pit-hud.shake { animation: pit-shake 0.3s ease; }
+    @keyframes pit-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+
+    /* ---- Custom text modal ---- */
+    #custom-text-input {
+        width: 100%; min-height: 120px; margin: 0.6rem 0 0.2rem;
+        background: var(--panel-color); color: var(--text-color);
+        border: 1px solid var(--main-color); border-radius: 8px;
+        padding: 10px; font-family: var(--font-mono); font-size: 0.95rem; resize: vertical;
+    }
+    .modal-hint { opacity: 0.75; font-size: 0.9rem; margin: 0.3rem 0 0.8rem; }

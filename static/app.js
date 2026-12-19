@@ -73,6 +73,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let sessionStartMs = null;
 
     let state = { currentLessonIndex: 0, text: "", input: "", startTime: null, isTestRunning: false, activeLesson: null };
+    let hintUsed = false;
     let isGamePaused = false;
     let audioContext;
     let isAudioInitialized = false;
@@ -268,9 +269,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const inputChars = state.input.split('');
         const htmlElements = [];
         function escapeHtml(char) { if (char === '<') return '&lt;'; if (char === '>') return '&gt;'; if (char === '&') return '&amp;'; return char; }
+        let hintFrom = -1, hintTo = -1;
+        if (hintUsed && state.input.length < state.text.length) {
+            hintFrom = state.input.length;
+            hintTo = state.text.indexOf(' ', hintFrom);
+            if (hintTo === -1) hintTo = state.text.length;
+        }
         textChars.forEach((char, index) => {
             if (index === inputChars.length) htmlElements.push('<span class="cursor"></span>');
             let className = (index < inputChars.length) ? (inputChars[index] === char ? 'correct' : 'incorrect') : '';
+            if (index >= hintFrom && index < hintTo) className += ' hint-glow';
             htmlElements.push(`<span class="${className}">${escapeHtml(char)}</span>`);
         });
         if (inputChars.length === textChars.length && !textDisplayEl.querySelector('.cursor')) htmlElements.push('<span class="cursor"></span>');
@@ -279,7 +287,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function handleInput() {
         if (!state.isTestRunning && inputFieldEl.value.length > 0) { state.isTestRunning = true; state.startTime = new Date(); sessionStartMs = Date.now(); comboCount = 0; prevInputLen = 0; }
+        const al0 = state.activeLesson;
+        if (al0 && al0.pit) {
+            const v0 = inputFieldEl.value;
+            for (let i = 0; i < v0.length; i++) {
+                if (v0[i] !== state.text[i]) { pitFall(i); return; }
+            }
+        }
         const newVal = inputFieldEl.value;
+        if (newVal.length === 0) hintUsed = false;
         state.input = newVal; renderText(); updateStats();
         updatePlayerRunner();
         // Combo tracking: consecutive correct keystrokes
@@ -305,6 +321,104 @@ document.addEventListener('DOMContentLoaded', () => {
         prevInputLen = newVal.length;
         if (state.text.length > 0) updateProgressPie((state.input.length / state.text.length) * 100);
         if (state.input.length >= state.text.length) { state.isTestRunning = false; inputFieldEl.blur(); showResults(); }
+    }
+
+    // ---- Pit mode: cross the pits, wrong letter = fall ----
+    const pitState = { active: false, lives: 3, crossings: 0, total: 0, lesson: null };
+    const pitHud = document.createElement('div');
+    pitHud.id = 'pit-hud';
+    pitHud.className = 'hidden';
+    textDisplayEl.parentNode.insertBefore(pitHud, textDisplayEl);
+    function pitRender() {
+        pitHud.innerHTML = `<span class="pit-lives">${'🌉'.repeat(pitState.lives)}${'💀'.repeat(3 - pitState.lives)}</span>` +
+            `<span class="pit-score">Pits crossed: ${pitState.crossings}/${pitState.total}</span>`;
+    }
+    function pitStart() {
+        const words = Array.from({ length: 10 }, (_, i) => pick(PIT_WORDS));
+        const sentences = [];
+        for (let i = 0; i < 5; i++) sentences.push(words.slice(i * 2, i * 2 + 2).join(' ') + '.');
+        const text = sentences.join(' ');
+        pitState.active = true; pitState.lives = 3; pitState.crossings = 0;
+        pitState.total = sentences.length;
+        pitState.lesson = {
+            title: '🌋 Pit Run', quest: '', text: text,
+            targetWpm: 1000, targetAcc: 100, isChallenge: true, pit: true,
+        };
+        pitRender();
+        pitHud.classList.remove('hidden');
+        startLesson(pitState.lesson);
+    }
+    function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+    const PIT_WORDS = ['jump','leap','rock','vine','fire','lava','bridge','swing','fast','bold','swift','tiger','jungle','climb','dash','hop','splash','leaf','tree','root','mud','stone','grip','rope','edge','fall','deep','high','quick','brave'];
+    function pitFall(idx) {
+        // A wrong letter crumbles a bridge: block input, shake, cost a life.
+        pitState.lives--;
+        playFailSound();
+        pitHud.classList.add('shake');
+        setTimeout(() => pitHud.classList.remove('shake'), 350);
+        // Roll back the bad keystroke.
+        inputFieldEl.value = inputFieldEl.value.slice(0, idx);
+        state.input = inputFieldEl.value;
+        prevInputLen = state.input.length;
+        renderText();
+        pitRender();
+        gemmaSpeak(pick(["Whoa!", "Careful!", "Bridge gone!"]), { duration: 2500 });
+        if (pitState.lives <= 0) {
+            state.isTestRunning = false;
+            inputFieldEl.blur();
+            setTimeout(showResults, 350);
+        }
+    }
+    function pitWin() {
+        pitState.active = false;
+        playSuperStarSound();
+        resultsMessageEl.textContent = pitState.lives === 3
+            ? `You crossed all ${pitState.total} pits without a single fall! Legendary! 🏆`
+            : `You crossed all ${pitState.total} pits with ${pitState.lives} bridge${pitState.lives === 1 ? '' : 's'} to spare! 🏆`;
+        resultsMessageEl.className = 'pass';
+    }
+
+    // ---- Tom's pet: practice XP grows it through stages ----
+    const PET_STAGES = [
+        { min: 0,    emoji: '🥚', name: "Tom's Egg" },
+        { min: 100,  emoji: '🐣', name: 'Hatchling' },
+        { min: 300,  emoji: '🐱', name: 'Kitty' },
+        { min: 700,  emoji: '🐈', name: 'Jungle Cat' },
+        { min: 1200, emoji: '🐅', name: 'Tiger' },
+        { min: 2000, emoji: '🦄', name: 'Mythic Pal' },
+    ];
+    function petGet(key, dflt) { try { const v = localStorage.getItem(key); return v === null ? dflt : +v; } catch (e) { return dflt; } }
+    function petStageFor(xp) {
+        let idx = 0;
+        PET_STAGES.forEach((st, i) => { if (xp >= st.min) idx = i; });
+        return idx;
+    }
+    function petRender(celebrate) {
+        const xp = petGet('typing.pet.xp', 0);
+        const idx = petStageFor(xp);
+        const st = PET_STAGES[idx];
+        const next = PET_STAGES[idx + 1];
+        const avatar = document.getElementById('pet-avatar');
+        const nameEl = document.getElementById('pet-name');
+        const fill = document.getElementById('pet-fill');
+        if (avatar) avatar.textContent = st.emoji;
+        if (nameEl) nameEl.textContent = st.name + (next ? ` · ${xp}/${next.min} XP` : ' · MAX');
+        if (fill) fill.style.width = next ? Math.min(100, ((xp - st.min) / (next.min - st.min)) * 100) + '%' : '100%';
+        if (celebrate) {
+            const w = document.getElementById('pet-widget');
+            if (w) { w.classList.remove('pet-celebrate'); void w.offsetWidth; w.classList.add('pet-celebrate'); }
+            playBadgeSound();
+        }
+        return idx;
+    }
+    function petAddXp(n) {
+        const before = petStageFor(petGet('typing.pet.xp', 0));
+        const xp = petGet('typing.pet.xp', 0) + n;
+        try { localStorage.setItem('typing.pet.xp', String(xp)); } catch (e) {}
+        const after = petRender(before !== petStageFor(xp));
+        if (after > before && PET_STAGES[after]) {
+            gemmaSpeak(`My ${PET_STAGES[after].name} evolved!`, { duration: 4000 });
+        }
     }
 
     function updateComboDisplay() {
@@ -407,6 +521,11 @@ document.addEventListener('DOMContentLoaded', () => {
         let errors = state.input.split('').reduce((acc, char, index) => (index < state.text.length && char !== state.text[index]) ? acc + 1 : acc, 0);
         accuracyEl.textContent = state.input.length > 0 ? Math.round(((state.input.length - errors) / state.input.length) * 100) : 100;
         gemmaFollowProgress();
+        if (pitState.active) {
+            let c = 0;
+            for (let i = 0; i < state.input.length; i++) { if (state.text[i] === '.' && state.input[i] === '.') c++; }
+            if (c !== pitState.crossings) { pitState.crossings = c; pitRender(); }
+        }
     }
 
     function showResults() {
@@ -429,7 +548,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         renderStars(stars);
         saveStars(stars);
-        if (lesson.isChallenge) {
+        if (!lesson.pit) petAddXp(passed ? (stars >= 3 ? 60 : stars === 2 ? 40 : 25) : 5);
+        if (lesson.isChallenge && lesson.pit) {
+            const won = pitState.lives > 0;
+            if (won) { pitWin(); }
+            else { resultsMessageEl.textContent = `You fell into the pit after ${pitState.crossings} crossings. The bridge was there — watch those letters!`; resultsMessageEl.className = 'fail'; }
+            petAddXp(won ? 50 : 5);
+            nextLessonBtn.classList.add('hidden');
+        } else if (lesson.isChallenge) {
             nextLessonBtn.classList.add('hidden');
             if (passed) {
                 challengesWon++;
@@ -1495,6 +1621,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateProgressPie(percentage) { if(!progressPieChartEl || !progressPieTextEl) return; const degrees = percentage * 3.6; const correctColor = 'var(--correct-color)'; const inactiveColor = '#3b4048'; progressPieChartEl.style.background = `conic-gradient(${correctColor} ${degrees}deg, ${inactiveColor} ${degrees}deg)`; progressPieTextEl.textContent = `${Math.round(percentage)}%`; }
 
+    function showHint() {
+        if (state.isTestRunning && state.input.length < state.text.length) {
+            hintUsed = true;
+            renderText();
+        }
+    }
     inputFieldEl.addEventListener('input', handleInput);
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('keyup', handleKeyUp);
@@ -1644,6 +1776,46 @@ document.addEventListener('DOMContentLoaded', () => {
     })();
     updateUserBadge();
     updateSoundBtn();
+
+    // ---- Feature wiring: hints, custom text, pit mode, pet ----
+    document.getElementById('hint-btn').addEventListener('click', showHint);
+    document.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() === 'h' && document.activeElement === inputFieldEl && !e.ctrlKey && !e.altKey && !e.metaKey) showHint();
+    });
+
+    const customModal = document.getElementById('custom-modal');
+    document.getElementById('custom-btn').addEventListener('click', () => customModal.classList.remove('hidden'));
+    document.getElementById('custom-cancel-btn').addEventListener('click', () => customModal.classList.add('hidden'));
+    document.getElementById('custom-start-btn').addEventListener('click', () => {
+        const raw = document.getElementById('custom-text-input').value.replace(/\s+/g, ' ').trim().slice(0, 600);
+        if (raw.length < 10) { showToast('Type at least 10 characters first!', 'error'); return; }
+        customModal.classList.add('hidden');
+        learnState.active = false;
+        loadLesson(state.currentLessonIndex); // reset title chrome
+        const words = raw.split(' ').length;
+        startLesson({
+            title: '✏️ Custom Mission', quest: '', text: raw,
+            targetWpm: Math.max(10, Math.min(80, Math.round(words / 1.5))),
+            targetAcc: 92, isChallenge: true, isCustom: true,
+        });
+        document.getElementById('custom-text-input').value = '';
+    });
+
+    const pitModal = document.getElementById('pit-modal');
+    document.getElementById('pit-btn').addEventListener('click', () => pitModal.classList.remove('hidden'));
+    document.getElementById('pit-cancel-btn').addEventListener('click', () => pitModal.classList.add('hidden'));
+    document.getElementById('pit-start-btn').addEventListener('click', () => {
+        pitModal.classList.add('hidden');
+        learnState.active = false;
+        pitStart();
+    });
+
+    document.getElementById('pet-widget').addEventListener('click', () => {
+        petRender(false);
+        const stage = PET_STAGES[petStageFor(petGet('typing.pet.xp', 0))];
+        gemmaSpeak(`${stage.name} says hi!`, { duration: 2500 });
+    });
+    petRender(false);
     // Session restore: a saved token keeps the user logged in across reloads.
     (async () => {
         let guestFlag = false;
