@@ -468,7 +468,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function startRace(lesson) {
         if (!raceTrack) return;
         raceTotal = lesson.text.length;
-        raceTargetCps = (lesson.targetWpm * 5) / 60; // chars per second at target
+        // GHOST_PACE slows the cheetah: it runs at a fraction of target pace.
+        const GHOST_PACE = 0.6;
+        raceTargetCps = (lesson.targetWpm * 5 * GHOST_PACE) / 60; // chars per second
         raceStart = null;
         raceActive = true;
         raceTrack.classList.remove('hidden');
