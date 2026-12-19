@@ -522,6 +522,28 @@ def coach(body: CoachIn, user: str = Depends(current_user)):
     return {"coach": COACH_MODEL, "tips": reply}
 
 
+# Characters that cannot be typed on a standard keyboard. LLMs love to sprinkle
+# these into generated passages; swap them for typeable equivalents so every
+# character of a challenge text is actually reachable.
+_UNTYPABLE_MAP = {
+    "\u2014": "-",   # em dash
+    "\u2013": "-",   # en dash
+    "\u2018": "'",   # left single quote
+    "\u2019": "'",   # right single quote
+    "\u201c": '"',   # left double quote
+    "\u201d": '"',   # right double quote
+    "\u00b7": ",",   # middle dot
+    "\u2026": "...", # ellipsis
+    "\u00a0": " ",   # non-breaking space
+}
+
+
+def _typeable(text: str) -> str:
+    for bad, good in _UNTYPABLE_MAP.items():
+        text = text.replace(bad, good)
+    return text
+
+
 def _extract_json(text: str):
     """Pull the first JSON object out of an LLM reply (tolerates code fences)."""
     text = text.strip()
@@ -586,7 +608,7 @@ def challenge(body: CoachIn, user: str = Depends(current_user)):
             timeout=90,
         )
         data = _extract_json(raw)
-        text = str(data.get("text", "")).strip()
+        text = _typeable(str(data.get("text", "")).strip())
         if not text or len(text) < 15:
             raise ValueError("empty passage")
         # Clamp targets to sane ranges so a bad model number can't break the game.
@@ -658,7 +680,7 @@ def daily(body: CoachIn, user: str = Depends(current_user)):
             timeout=60,
         )
         data = _extract_json(raw)
-        candidate = str(data.get("text", "")).strip()
+        candidate = _typeable(str(data.get("text", "")).strip())
         if candidate and len(candidate) >= 20:
             text = candidate
             title = str(data.get("title", title)).strip()[:80] or title
