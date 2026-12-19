@@ -12,6 +12,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const resultsMessageEl = document.getElementById('results-message');
     const tryAgainBtn = document.getElementById('try-again-btn');
     const nextLessonBtn = document.getElementById('next-lesson-btn');
+    const tryHardBtn = document.getElementById('try-hard-btn');
     const hourHand = document.getElementById('hour-hand');
     const minuteHand = document.getElementById('minute-hand');
     const secondHand = document.getElementById('second-hand');
@@ -548,6 +549,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         renderStars(stars);
         saveStars(stars);
+        // Offer a harder challenge when the mission was failed (unless already in Hard).
+        if (tryHardBtn) {
+            const canSuggestHard = !passed && difficulty !== 'hard' && !lesson.isLearn && !lesson.isChallenge;
+            tryHardBtn.classList.toggle('hidden', !canSuggestHard);
+        }
         if (!lesson.pit) petAddXp(passed ? (stars >= 3 ? 60 : stars === 2 ? 40 : 25) : 5);
         if (lesson.isChallenge && lesson.pit) {
             const won = pitState.lives > 0;
@@ -778,19 +784,116 @@ document.addEventListener('DOMContentLoaded', () => {
         hard:   { wpm: 1.3,  acc: 2 },
     };
 
-    // Easy mode swaps in shorter, simpler passages so it truly feels gentle.
-    // Keyed by mission number (1-based); missions without an entry fall back
-    // to a generic simplification of the original text.
+    // Easy mode swaps in short, gentle passages. Each mission has a POOL of
+    // passages; one is picked at random per attempt and the same one never
+    // repeats twice in a row, so lessons always feel fresh.
     const EASY_TEXT = {
-        1: "asdf jkl; asdf",
-        2: "The cat is big. The dog is small.",
-        3: "I like to type fast.",
-        4: "fall; half; sad;",
-        5: "The quiet typist wrote words.",
-        6: "Call 555-0198.",
-        7: "Where are you going?",
-        8: "Type with care and calm.",
+        1: [
+            "asdf jkl; asdf",
+            "aaa sss ddd lll; kkk jjj fff",
+            "fall; ask; sad; lad; flask;",
+            "dad; add; fall; sad lads;",
+        ],
+        2: [
+            "The cat is big. The dog is small.",
+            "I see a fox. The fox runs.",
+            "A log is on a hill.",
+            "The cat can jump! The dog can run.",
+            "It is a big day. The sun is hot.",
+        ],
+        3: [
+            "I like to type fast.",
+            "The map is on the rug.",
+            "We can play outside.",
+            "My bag is red and small.",
+            "The fish can swim fast.",
+        ],
+        4: [
+            "fall; half; sad;",
+            "a pad; a bad; glass;",
+            "sad lads; gas; flask;",
+            "half gas; a sad path;",
+        ],
+        5: [
+            "The quiet typist wrote words.",
+            "We type on the desk now.",
+            "Press the key with care.",
+            "Rows of keys shine bright.",
+        ],
+        6: [
+            "Call 555-0198.",
+            "It is 9:30 AM today.",
+            "The cost is $18.75.",
+            "Order #42 ships on Jan 3.",
+        ],
+        7: [
+            "Where are you going?",
+            "Is the sky blue today?",
+            '"I am fine," she said.',
+            "Can we go home now?",
+        ],
+        8: [
+            "Type with care and calm.",
+            "Keep your eyes on the text.",
+            "Slow is smooth. Smooth is fast.",
+            "Breathe, then type with joy.",
+        ],
     };
+    // Hard mode: tougher passages per mission, picked at random, no repeats.
+    const HARD_TEXT = {
+        1: [
+            "asdf jkl; ask a lad; a fad; adds salsa; a flaw; flask; jazz; dazed; fads;",
+            "aaa zzz xxx; quick jabs; lazy dogs; vexed fads; waltz; jazz band;",
+            "the fax; jinxed; gaze; blaze; waxed; the vixen deftly caught the quartz fox;",
+        ],
+        2: [
+            "The quick brown fox jumps over the lazy dog while the jaguar prowls nearby.",
+            "Six slippery sphinxes quizzed every wandering vixen about the zany wizard.",
+            "Blazing jivers vexed calm kings, while exotic wizards quaffed fizzy nectar.",
+        ],
+        3: [
+            "The synchronized choreography of elephants and jesters baffled the sophisticated audience.",
+            "Extraordinary juxtapositions of velvety twilight and crystalline rivers demanded photographic precision.",
+            "The xylophone's jazzy overture mesmerized the skeptical audience of sophisticated critics.",
+        ],
+        4: [
+            "Rhythm and jazz saxophones quivered; the brazen vixen jumped over the lazy wizard's gaze.",
+            "The fjord's quartz cliffs puzzled vexedographers, while jazzy sphinxes quaffed fizzy nectar.",
+            "Ambidextrous jesters juggled exotic quartz above the fjord's brazen, dizzying cascade.",
+        ],
+        5: [
+            "The typographer's juxtaposition of zephyrs and fjords demanded extraordinary precision.",
+            "Waltzing sphinxes quoted Byzantine maxims while jazz quartets improvised above the fog.",
+            "The extraordinary undergraduate's aphorisms about quadratic fjords baffled every skeptical critic.",
+        ],
+        6: [
+            "Dial 555-0198 by 9:30 AM on Dec 31, 2025; invoice #4271 costs $1,337.50 (not $1,373.50!).",
+            "Meet at 7:45 PM near gate 13B; flight QZ-4271 departs 2025-12-31 at 11:59 PM sharp.",
+            "Order #8842: 3.5 kg of $12.75 saffron, plus 42% tax, due by 5:30 PM on Feb 29, 2024.",
+        ],
+        7: [
+            "Wherefore art thou, yonder jester? asked the wizened judge, stroking his long silver beard.",
+            "Behold the quartz bracelet! she whispered, adjusting her diamond brooch with a sly grin.",
+            'The wizard asked, "Wherefore art thou?"; the jester replied, "Why, everywhere — obviously!"',
+        ],
+        8: [
+            "The jazz band's extraordinary performance bewildered critics: pixies danced, jesters juggled quartz, and every fox waltzed gracefully through the bewildering finale.",
+            "Quick zebras jumped over 42 lazy dogs while wizards quaffed fizzy nectar — an extraordinary, jazzy, dazzling spectacle that left every skeptical critic baffled and delighted.",
+            "Extraordinary vixens jived beneath the waltzing moonlight, their jazzy movements dazzling spectators who forgot to breathe during the bewildering, magnificent finale.",
+        ],
+    };
+
+    // Tracks the last passage index shown per mission so the random pick never
+    // immediately repeats the same lesson.
+    const lastPassageIdx = {};
+    function pickPassage(pool, key) {
+        if (!pool || !pool.length) return null;
+        if (pool.length === 1) return pool[0];
+        let i;
+        do { i = Math.floor(Math.random() * pool.length); } while (i === lastPassageIdx[key]);
+        lastPassageIdx[key] = i;
+        return pool[i];
+    }
 
     // Very light fallback: trim a passage to its first short sentence/phrase.
     function simplifyText(text) {
@@ -804,12 +907,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function lessonTextFor(lesson, index) {
-        if (difficulty !== "easy") return lesson.text;
-        // Only simplify the 8 core missions (index 0-7). Challenges, daily,
-        // learn steps and custom missions keep their own text.
         const missionNo = (typeof index === "number" && index >= 0 && index < 8) ? index + 1 : 0;
-        if (missionNo && EASY_TEXT[missionNo]) return EASY_TEXT[missionNo];
-        if (missionNo) return simplifyText(lesson.text);
+        if (difficulty === "easy") {
+            // Only simplify the 8 core missions; challenges, daily, learn steps
+            // and custom missions keep their own text.
+            if (!missionNo) return lesson.text;
+            const pool = EASY_TEXT[missionNo];
+            return pool ? pickPassage(pool, 'easy' + missionNo) : simplifyText(lesson.text);
+        }
+        if (difficulty === "hard") {
+            if (!missionNo) return lesson.text;
+            const pool = HARD_TEXT[missionNo];
+            return pool ? pickPassage(pool, 'hard' + missionNo) : lesson.text;
+        }
         return lesson.text;
     }
     let difficulty = 'normal';
@@ -1697,6 +1807,11 @@ document.addEventListener('DOMContentLoaded', () => {
         loadLesson(restartBtn.textContent === "Start Over" ? 0 : state.currentLessonIndex);
     });
     tryAgainBtn.addEventListener('click', retryCurrentLesson);
+    if (tryHardBtn) tryHardBtn.addEventListener('click', () => {
+        if (tryHardBtn) tryHardBtn.classList.add('hidden');
+        setDifficulty('hard');
+        retryCurrentLesson();
+    });
     nextLessonBtn.addEventListener('click', () => {
         const al = state.activeLesson;
         if (al && al.isLearn) {
