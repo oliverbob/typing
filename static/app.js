@@ -883,6 +883,43 @@ document.addEventListener('DOMContentLoaded', () => {
         ],
     };
 
+    // Learn-mode pools: gentler / tougher practice text per curriculum step.
+    // Each step maps to an array of passages; one is picked at random, never
+    // the same one twice in a row.
+    const LEARN_EASY = [
+        ["aaa sss ddd; sad; dad;", "fad adds; gas; gag;", "ddd fff; a sad dad;", "sss aaa; dad; fad"],
+        ["jjj kkk lll; ask; lad;", "hall; lash; half;", "hjk l;; ask a lad;", "ddd jjj; all; hal"],
+        ["a sad lad; add a flask;", "dad and sad lads;", "fall; gash; lash;", "a flask; all falls;"],
+        ["wet; rest; tree;", "are; eat; west;", "the tree is wet;", "rest; west; tree; are"],
+        ["you; toy; pot;", "quote; quiet;", "you are quiet;", "pot; toy; you; quote"],
+        ["box; vex; text;", "verb; civet;", "a vexed box;", "text; vex; box; verb"],
+        ["man; name; mince;", "and; moment;", "a man and his name;", "mince; man; name; and"],
+        ["123 456;", "call 555;", "#42 and $18.75;", "9:30 AM; 2026; 1-2-3"],
+        ["the quick brown fox;", "the lazy dog jumps;", "pack my box;", "how vexingly quick!"],
+    ];
+    const LEARN_HARD = [
+        ["adjacent jinxed; gazed blazed; the vixen deftly taxed quartz;",
+         "flags and jazz; waxed lax dazed fjords;", "sadness; gaffs; jazz band; dazzling fax;"],
+        ["half-jackets; jackals; shacked; khaki; blackjacks; flask and jazz;",
+         "hallmarks; lashings; jazz halcyon days;", "jackals hacked khaki flasks; jaded lax jazz;"],
+        ["a jaded lad flasks gas; the shabby jackal gagged;",
+         "half-sad lads dash and flask;", "glad badges flash; a sad jaguar asks for flask after flask;"],
+        ["the wary typist rewetted every treasured text;",
+         "waterlogged westerlies trekked west;", "quiet were the ancient trees; rest amidst the wetter weather;"],
+        ["you quote your poet's poetry; ouija and opaque typology;",
+         "toys atop the quiet potter's pottery output;", "your opus on typographic quietude; ouija poetry;"],
+        ["the vexed vibex box; exact civics vexed the bravo vox;",
+         "jazz buzzed; textboxed; the vixen exacted context;", "complex vexation boxed each civic verb;"],
+        ["momentous commands connect; mincemeal and commemorate;",
+         "many manganese minesmen mentioned mundane monomers;", "commanding connections mention mincing mannerisms;"],
+        ["Dial 555-0198 by 9:30 AM; invoice #4271 costs $1,337.50 (not $1,373.50!);",
+         "1+2=3; 42% of $18.75; 2026-12-31 at 11:59 PM; gate 13B; flight QZ-4271;",
+         "3.5 kg of $12.75 saffron; 42% tax; due 5:30 PM Feb 29, 2024; #8842;"],
+        ["The quick brown fox jumps over 42 lazy dogs while wizards quaffed fizzy nectar.",
+         "Extraordinary vixens jived beneath waltzing moonlight; pixies, jesters and quartz foxes bewilder every critic.",
+         "Pack my box with five dozen liquor jugs; how vexingly quick daft zebras jump!"],
+    ];
+
     // Tracks the last passage index shown per mission so the random pick never
     // immediately repeats the same lesson.
     const lastPassageIdx = {};
@@ -907,6 +944,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function lessonTextFor(lesson, index) {
+        // Learn-mode steps have their own difficulty pools.
+        if (lesson && lesson.isLearn) {
+            const step = lesson.learnStep || 0;
+            if (difficulty === "easy") {
+                const pool = LEARN_EASY[step];
+                return pool ? pickPassage(pool, 'learneasy' + step) : lesson.text;
+            }
+            if (difficulty === "hard") {
+                const pool = LEARN_HARD[step];
+                return pool ? pickPassage(pool, 'learnhard' + step) : lesson.text;
+            }
+            return lesson.text;
+        }
         const missionNo = (typeof index === "number" && index >= 0 && index < 8) ? index + 1 : 0;
         if (difficulty === "easy") {
             // Only simplify the 8 core missions; challenges, daily, learn steps
@@ -942,8 +992,8 @@ document.addEventListener('DOMContentLoaded', () => {
         try { localStorage.setItem('typing.difficulty', diff); } catch (e) {}
         updateDifficultyUI();
         const lesson = state.activeLesson;
-        if (lesson && !lesson.isChallenge && !lesson.isLearn) {
-            // Apply instantly: re-render the current mission with the new
+        if (lesson && !lesson.isChallenge && (lesson.isLearn || typeof state.currentLessonIndex === 'number')) {
+            // Apply instantly: re-render the current lesson/step with the new
             // difficulty's text pool and targets — no page reload needed.
             startLesson(lesson);
         }
