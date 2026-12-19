@@ -1748,22 +1748,57 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ===== Theme picker: change background any time =====
     const THEMES = {
-        dark:   { '--bg-color': '#31363f', '--text-color': '#dcdfe4', '--main-color': '#61afef', '--error-color': '#e06c75', '--correct-color': '#98c379', '--panel-color': '#21252b', '--panel-hover-color': '#3b4048' },
-        light:  { '--bg-color': '#f5f2ea', '--text-color': '#2f3437', '--main-color': '#2f81c7', '--error-color': '#d0505a', '--correct-color': '#4e9a3c', '--panel-color': '#ffffff', '--panel-hover-color': '#d9d4c8' },
-        ocean:  { '--bg-color': '#0e2a3d', '--text-color': '#cfe6f2', '--main-color': '#4fc3f7', '--error-color': '#ef6e7a', '--correct-color': '#6fd08c', '--panel-color': '#081c2b', '--panel-hover-color': '#1a4258' },
-        forest: { '--bg-color': '#1f3325', '--text-color': '#d7e8d0', '--main-color': '#8bc98a', '--error-color': '#e07a6a', '--correct-color': '#b5d968', '--panel-color': '#15251a', '--panel-hover-color': '#2e4a36' },
-        sunset: { '--bg-color': '#3d1f33', '--text-color': '#f3dbe8', '--main-color': '#f2a65a', '--error-color': '#ff6b81', '--correct-color': '#ffd166', '--panel-color': '#2b1524', '--panel-hover-color': '#57304a' },
-        paper:  { '--bg-color': '#e8e0cf', '--text-color': '#3a3226', '--main-color': '#a8622f', '--error-color': '#b3402f', '--correct-color': '#5c7a3d', '--panel-color': '#f7f2e6', '--panel-hover-color': '#cfc5ae' }
+        dark:   { '--bg-color': '#31363f', '--text-color': '#dcdfe4', '--main-color': '#61afef', '--error-color': '#e06c75', '--correct-color': '#98c379', '--panel-color': '#21252b', '--panel-hover-color': '#3b4048' , label: 'Midnight', emoji: '🌙' },
+        light:  { '--bg-color': '#f5f2ea', '--text-color': '#2f3437', '--main-color': '#2f81c7', '--error-color': '#d0505a', '--correct-color': '#4e9a3c', '--panel-color': '#ffffff', '--panel-hover-color': '#d9d4c8' , label: 'Daylight', emoji: '☀️' },
+        ocean:  { '--bg-color': '#0e2a3d', '--text-color': '#cfe6f2', '--main-color': '#4fc3f7', '--error-color': '#ef6e7a', '--correct-color': '#6fd08c', '--panel-color': '#081c2b', '--panel-hover-color': '#1a4258' , label: 'Ocean', emoji: '🌊' },
+        forest: { '--bg-color': '#1f3325', '--text-color': '#d7e8d0', '--main-color': '#8bc98a', '--error-color': '#e07a6a', '--correct-color': '#b5d968', '--panel-color': '#15251a', '--panel-hover-color': '#2e4a36' , label: 'Jungle', emoji: '🌴' },
+        sunset: { '--bg-color': '#3d1f33', '--text-color': '#f3dbe8', '--main-color': '#f2a65a', '--error-color': '#ff6b81', '--correct-color': '#ffd166', '--panel-color': '#2b1524', '--panel-hover-color': '#57304a' , label: 'Sunset', emoji: '🌅' },
+        paper:  { '--bg-color': '#e8e0cf', '--text-color': '#3a3226', '--main-color': '#a8622f', '--error-color': '#b3402f', '--correct-color': '#5c7a3d', '--panel-color': '#f7f2e6', '--panel-hover-color': '#cfc5ae' , label: 'Paper', emoji: '📜' }
     };
     function applyTheme(name) {
-        const t = THEMES[name] || THEMES.dark;
-        for (const [k, v] of Object.entries(t)) document.documentElement.style.setProperty(k, v);
+        const t = (THEMES[name] && THEMES[name]) || THEMES.dark;
+        for (const [k, v] of Object.entries(t)) { if (k.startsWith('--')) document.documentElement.style.setProperty(k, v); }
+        currentThemeName = name;
         document.querySelectorAll('.theme-swatch').forEach(s => s.classList.toggle('active', s.dataset.theme === name));
         try { localStorage.setItem('typing.theme', name); } catch (e) {}
     }
+    function renderThemeSwatches() {
+        const box = document.getElementById('theme-swatches');
+        if (!box) return;
+        let html = '';
+        for (const [id, t] of Object.entries(THEMES)) {
+            const label = t.label || id;
+            const emoji = t.emoji ? t.emoji + ' ' : '';
+            html += `<button class="theme-swatch" data-theme="${id}" title="${emoji}${label}" aria-label="${label} theme"></button>`;
+        }
+        box.innerHTML = html;
+        box.querySelectorAll('.theme-swatch').forEach(sw => {
+            sw.addEventListener('click', () => applyTheme(sw.dataset.theme));
+        });
+        box.querySelectorAll('.theme-swatch').forEach(s => s.classList.toggle('active', s.dataset.theme === currentThemeName));
+    }
+    let currentThemeName = 'dark';
+    function loadFileThemes() {
+        // Themes added as files in static/themes/ (live — no server restart).
+        return fetch(API_BASE + '/api/themes').then(r => r.ok ? r.json() : { themes: {} }).then(data => {
+            for (const [name, t] of Object.entries(data.themes || {})) {
+                if (!t.colors || !Object.keys(t.colors).length) continue;
+                THEMES[name] = Object.assign({}, t.colors, { label: t.label, emoji: t.emoji });
+            }
+        }).catch(() => {});
+    }
     let savedTheme = 'dark';
     try { savedTheme = localStorage.getItem('typing.theme') || 'dark'; } catch (e) {}
+    currentThemeName = savedTheme;
     applyTheme(savedTheme);
+    loadFileThemes().then(() => {
+        renderThemeSwatches();
+        // Re-apply so file themes added since last visit stick.
+        try {
+            const st = localStorage.getItem('typing.theme');
+            if (st && THEMES[st] && st !== 'dark') applyTheme(st);
+        } catch (e) {}
+    });
     document.getElementById('theme-btn').addEventListener('click', () => {
         document.getElementById('theme-modal').classList.remove('hidden');
     });

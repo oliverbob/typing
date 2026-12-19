@@ -17,6 +17,7 @@ import logging
 import time
 import json
 import os
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -435,6 +436,40 @@ def app_css():
 @app.get("/app.js")
 def app_js():
     return FileResponse(STATIC_DIR / "app.js", media_type="application/javascript")
+
+
+@app.get("/api/themes")
+def list_themes():
+    """User-added themes: live scan of static/themes/*.json.
+
+    Drop a file like themes/neon.json into static/themes/ and it appears in
+    the picker immediately — no restart needed. Invalid files are skipped.
+    """
+    themes = {}
+    folder = STATIC_DIR / "themes"
+    if folder.is_dir():
+        for f in sorted(folder.glob("*.json")):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except Exception as exc:
+                logger.warning("Skipping theme file %s: %s", f.name, exc)
+                continue
+            name = str(data.get("name") or f.stem).strip().lower().replace(" ", "-")[:32]
+            colors = data.get("colors") or {}
+            allowed = {
+                "--bg-color", "--text-color", "--main-color", "--error-color",
+                "--correct-color", "--panel-color", "--panel-hover-color",
+            }
+            colors = {k: v for k, v in colors.items()
+                      if k in allowed and isinstance(v, str) and re.fullmatch(r"[#a-zA-Z0-9(),. %\-]+", v)}
+            if not colors:
+                continue
+            themes[name] = {
+                "label": str(data.get("label") or name.title())[:40],
+                "emoji": str(data.get("emoji") or "🎨")[:8],
+                "colors": colors,
+            }
+    return {"themes": themes}
 
 
 @app.get("/api/health")

@@ -1,0 +1,14 @@
+{
+  "name": "Sepia",
+  "label": "Old Books",
+  "emoji": "📚",
+  "colors": {
+    "--bg-color": "#f4e8d0",
+    "--text-color": "#5b4636",
+    "--main-color": "#8a5a2b",
+    "--error-color": "#a33b2f",
+    "--correct-color": "#5f7035",
+    "--panel-color": "#efe0c3",
+    "--panel-hover-color": "#e2d0ab"
+  }
+}

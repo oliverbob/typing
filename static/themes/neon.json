@@ -1,0 +1,14 @@
+{
+  "name": "Neon",
+  "label": "Neon Nights",
+  "emoji": "🌆",
+  "colors": {
+    "--bg-color": "#12002b",
+    "--text-color": "#e8dcff",
+    "--main-color": "#ff2e97",
+    "--error-color": "#ff5c5c",
+    "--correct-color": "#39ff88",
+    "--panel-color": "#1d0440",
+    "--panel-hover-color": "#33106b"
+  }
+}
