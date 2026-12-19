@@ -224,7 +224,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function startLesson(lesson) {
         state.activeLesson = lesson;
-        state.text = lesson.text;
+        state.text = lessonTextFor(lesson, state.currentLessonIndex);
         state.input = "";
         state.startTime = null;
         state.isTestRunning = false;
@@ -773,10 +773,45 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ---- Difficulty picker: scales mission targets ----
     const DIFFICULTY = {
-        easy:   { wpm: 0.75, acc: -3 },
+        easy:   { wpm: 0.6,  acc: -6 },
         normal: { wpm: 1.0,  acc: 0 },
         hard:   { wpm: 1.3,  acc: 2 },
     };
+
+    // Easy mode swaps in shorter, simpler passages so it truly feels gentle.
+    // Keyed by mission number (1-based); missions without an entry fall back
+    // to a generic simplification of the original text.
+    const EASY_TEXT = {
+        1: "asdf jkl; asdf",
+        2: "The cat is big. The dog is small.",
+        3: "I like to type fast.",
+        4: "fall; half; sad;",
+        5: "The quiet typist wrote words.",
+        6: "Call 555-0198.",
+        7: "Where are you going?",
+        8: "Type with care and calm.",
+    };
+
+    // Very light fallback: trim a passage to its first short sentence/phrase.
+    function simplifyText(text) {
+        const t = (text || "").trim();
+        // Split on sentence enders, keep the first chunk if it's short.
+        const parts = t.split(/(?<=[.!?])\s+/);
+        if (parts[0] && parts[0].length <= 40) return parts[0];
+        // Otherwise take the first few words up to a space.
+        const words = t.split(/\s+/);
+        return words.slice(0, 6).join(" ");
+    }
+
+    function lessonTextFor(lesson, index) {
+        if (difficulty !== "easy") return lesson.text;
+        // Only simplify the 8 core missions (index 0-7). Challenges, daily,
+        // learn steps and custom missions keep their own text.
+        const missionNo = (typeof index === "number" && index >= 0 && index < 8) ? index + 1 : 0;
+        if (missionNo && EASY_TEXT[missionNo]) return EASY_TEXT[missionNo];
+        if (missionNo) return simplifyText(lesson.text);
+        return lesson.text;
+    }
     let difficulty = 'normal';
     try { difficulty = localStorage.getItem('typing.difficulty') || 'normal'; } catch (e) {}
     if (!DIFFICULTY[difficulty]) difficulty = 'normal';
