@@ -20,7 +20,7 @@ A touch-typing trainer with the same UI as `ginto.ai/public/typing.html`, enhanc
 
 ```bash
 cd ~/repo/typing
-./run.sh                 # serves http://127.0.0.1:7865
+./run.sh                 # serves http://127.0.0.1:7788
 ```
 
 Dependencies: `fastapi`, `uvicorn` (already present in the system Python).
@@ -31,7 +31,9 @@ Ollama must be running for the Coach button (`curl http://127.0.0.1:11434/api/ta
 | Variable             | Default                  | Purpose                          |
 |----------------------|--------------------------|----------------------------------|
 | `TYPING_HOST`        | `127.0.0.1`              | Bind address                     |
-| `TYPING_PORT`        | `7865`                   | Bind port                        |
+| `TYPING_PORT`        | `7788`                   | Bind port                        |
+| `TYPING_TOKEN_TTL_DAYS` | `30`                   | Auth session lifetime           |
+| `TYPING_CORS_ORIGIN` | *(unset)*                | Allow one extra frontend origin |
 | `OLLAMA_URL`         | `http://127.0.0.1:11434` | Ollama endpoint                  |
 | `TYPING_COACH_MODEL` | `gemma4:latest`          | Model used by the Coach button   |
 

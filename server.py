@@ -13,6 +13,8 @@ Env:  TYPING_HOST, TYPING_PORT, OLLAMA_URL, TYPING_COACH_MODEL
 
 import hashlib
 import hmac
+import logging
+import time
 import json
 import os
 import secrets
@@ -21,10 +23,10 @@ import subprocess
 import threading
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,18 +37,26 @@ STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "typing.db"
 
-HOST = os.environ.get("TYPING_HOST", "0.0.0.0")
+HOST = os.environ.get("TYPING_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TYPING_PORT", "7788"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 COACH_MODEL = os.environ.get("TYPING_COACH_MODEL", "gemma4:latest")
+TOKEN_TTL_DAYS = int(os.environ.get("TYPING_TOKEN_TTL_DAYS", "30"))
+
+log = logging.getLogger("typing")
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 app = FastAPI(title="Ginto Typing Trainer", version="1.0.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Same-origin app: the UI is served from this server, so no CORS is needed.
+# If you ever host the frontend elsewhere, set TYPING_CORS_ORIGIN explicitly.
+_cors_origin = os.environ.get("TYPING_CORS_ORIGIN")
+if _cors_origin:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[_cors_origin],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 app.mount("/sounds", StaticFiles(directory=STATIC_DIR / "sounds"), name="sounds")
 
 
@@ -124,10 +134,18 @@ def init_db() -> None:
             );
             """
         )
-        # Lightweight migration: add error-tracking column if missing.
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
-        if "errors_json" not in cols:
+        # Lightweight migrations: add columns introduced after the first release.
+        sess_cols = {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
+        if "errors_json" not in sess_cols:
             conn.execute("ALTER TABLE sessions ADD COLUMN errors_json TEXT NOT NULL DEFAULT '[]'")
+        tok_cols = {r[1] for r in conn.execute("PRAGMA table_info(auth_tokens)")}
+        if "expires_at" not in tok_cols:
+            conn.execute("ALTER TABLE auth_tokens ADD COLUMN expires_at TEXT")
+            # Give pre-existing tokens the default TTL instead of leaving them open-ended.
+            conn.execute(
+                "UPDATE auth_tokens SET expires_at = datetime('now', ?) WHERE expires_at IS NULL",
+                (f"+{TOKEN_TTL_DAYS} days",),
+            )
 
 
 init_db()
@@ -139,6 +157,44 @@ init_db()
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# --------------------------------------------------------------------------
+# Rate limiting (simple in-memory sliding window; fine for a single-process
+# local server. Behind a real deployment you'd want something shared.)
+# --------------------------------------------------------------------------
+
+class RateLimiter:
+    def __init__(self, max_calls: int, period_s: float):
+        self.max_calls = max_calls
+        self.period_s = period_s
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def check(self, key: str) -> None:
+        """Raise 429 if `key` exceeds the window's allowance."""
+        now = time.monotonic()
+        cutoff = now - self.period_s
+        with self._lock:
+            hits = [t for t in self._hits.get(key, []) if t > cutoff]
+            if len(hits) >= self.max_calls:
+                self._hits[key] = hits
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many requests. Please slow down.",
+                )
+            hits.append(now)
+            self._hits[key] = hits
+
+
+# Generous limits aimed at abuse, not at normal use.
+login_limiter = RateLimiter(max_calls=10, period_s=60)     # per IP
+llm_limiter = RateLimiter(max_calls=10, period_s=60)       # per user+endpoint
+say_limiter = RateLimiter(max_calls=30, period_s=60)       # per IP
+
+
+def client_ip(request) -> str:
+    return request.client.host if request.client else "unknown"
 
 
 # --------------------------------------------------------------------------
@@ -160,8 +216,12 @@ def verify_password(password: str, stored_hash: str, salt_hex: str) -> bool:
 
 def create_session(user_id: int) -> str:
     token = secrets.token_urlsafe(32)
+    expires = datetime.now(timezone.utc) + timedelta(days=TOKEN_TTL_DAYS)
     with db() as conn:
-        conn.execute("INSERT INTO auth_tokens (token, user_id) VALUES (?, ?)", (token, user_id))
+        conn.execute(
+            "INSERT INTO auth_tokens (token, user_id, expires_at) VALUES (?, ?, ?)",
+            (token, user_id, expires.strftime("%Y-%m-%d %H:%M:%S")),
+        )
     return token
 
 
@@ -169,11 +229,18 @@ def resolve_token(token: str | None) -> str | None:
     """Map a session token to its username, or None if invalid/expired."""
     if not token:
         return None
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     with db() as conn:
         row = conn.execute(
-            "SELECT u.username FROM auth_tokens s JOIN users u ON u.id = s.user_id WHERE s.token = ?",
-            (token,),
+            """
+            SELECT u.username FROM auth_tokens s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token = ? AND s.expires_at > ?
+            """,
+            (token, now),
         ).fetchone()
+        # Opportunistically prune expired tokens (cheap; keeps the table small).
+        conn.execute("DELETE FROM auth_tokens WHERE expires_at <= ?", (now,))
     return row["username"] if row else None
 
 
@@ -223,7 +290,7 @@ def compute_level(best_wpm: float, accuracy: float, streak: int) -> dict:
         if best_wpm >= threshold:
             break
     # next milestone = the first threshold above current wpm
-    next_wpm = next((t for t, _, _ in sorted(LEVELS, reverse=True) if t > best_wpm), None)
+    next_wpm = next((t for t, _, _ in sorted(LEVELS) if t > best_wpm), None)
     return {
         "name": name,
         "icon": icon,
@@ -360,6 +427,16 @@ def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/app.css")
+def app_css():
+    return FileResponse(STATIC_DIR / "app.css", media_type="text/css")
+
+
+@app.get("/app.js")
+def app_js():
+    return FileResponse(STATIC_DIR / "app.js", media_type="application/javascript")
+
+
 @app.get("/api/health")
 def health():
     ollama_ok = False
@@ -379,7 +456,8 @@ def health():
 
 
 @app.post("/api/register")
-def register(body: RegisterIn):
+def register(body: RegisterIn, request: Request):
+    login_limiter.check(f"reg:{client_ip(request)}")
     username = body.username.strip()
     if not username:
         raise HTTPException(status_code=400, detail="Username is required.")
@@ -400,7 +478,8 @@ def register(body: RegisterIn):
 
 
 @app.post("/api/login")
-def login(body: LoginIn):
+def login(body: LoginIn, request: Request):
+    login_limiter.check(f"login:{client_ip(request)}")
     username = body.username.strip()
     with db() as conn:
         row = conn.execute(
@@ -476,6 +555,7 @@ def record_session(body: SessionIn, user: str = Depends(current_user)):
 
 @app.post("/api/coach")
 def coach(body: CoachIn, user: str = Depends(current_user)):
+    llm_limiter.check(f"coach:{user}")
     progress_data = build_progress(user)
     if progress_data["total_sessions"] == 0:
         raise HTTPException(
@@ -576,6 +656,7 @@ def _fallback_challenge(progress: dict, weak: dict) -> dict:
 
 @app.post("/api/challenge")
 def challenge(body: CoachIn, user: str = Depends(current_user)):
+    llm_limiter.check(f"challenge:{user}")
     progress = build_progress(user)
     weak = weak_profile(user)
     level = progress["level"]
@@ -627,7 +708,8 @@ def challenge(body: CoachIn, user: str = Depends(current_user)):
             "difficulty": difficulty,
             "note": str(data.get("note", "")).strip()[:160],
         }
-    except Exception:  # noqa: BLE001 - any model/parse failure -> fallback
+    except Exception as exc:  # noqa: BLE001 - any model/parse failure -> fallback
+        log.warning("challenge generation failed (%s); using fallback", exc)
         challenge_obj = _fallback_challenge(progress, weak)
 
     return {"challenge": challenge_obj, "level": level, "coach": COACH_MODEL}
@@ -651,6 +733,7 @@ def _today() -> str:
 
 @app.post("/api/daily")
 def daily(body: CoachIn, user: str = Depends(current_user)):
+    llm_limiter.check(f"daily:{user}")
     today = _today()
     with db() as conn:
         row = conn.execute(
@@ -684,7 +767,8 @@ def daily(body: CoachIn, user: str = Depends(current_user)):
         if candidate and len(candidate) >= 20:
             text = candidate
             title = str(data.get("title", title)).strip()[:80] or title
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        log.warning("daily challenge generation failed (%s); using fallback", exc)
         text = None
     if not text:
         # deterministic fallback by day of year
@@ -839,7 +923,8 @@ def _espeak_synth(text, wpm):
 
 
 @app.post("/api/say")
-def say(body: SayIn):
+def say(body: SayIn, request: Request):
+    say_limiter.check(f"say:{client_ip(request)}")
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="No text to speak.")
@@ -870,7 +955,21 @@ def say(body: SayIn):
         tmp = SAY_CACHE_DIR / f"{key}.tmp.wav"
         tmp.write_bytes(data)
         tmp.replace(out)
+        _evict_say_cache()
     return FileResponse(out, media_type="audio/wav")
+
+
+_SAY_CACHE_MAX = 500
+
+
+def _evict_say_cache() -> None:
+    """Keep the audio cache bounded: drop the oldest files past the cap."""
+    try:
+        files = sorted(SAY_CACHE_DIR.glob("*.wav"), key=lambda p: p.stat().st_mtime)
+        for old in files[:-_SAY_CACHE_MAX]:
+            old.unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("say cache eviction failed: %s", exc)
 
 
 # Warm the natural voice in the background so the first spoken line is fast.
