@@ -583,9 +583,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (passed) {
                 markLearnDone(lesson.learnStep);
                 const isLast = lesson.learnStep >= CURRICULUM.length - 1;
-                resultsMessageEl.textContent = isLast ? "You've learned every key group — amazing work! 🎓" : "Great job! Ready for the next keys?";
+                resultsMessageEl.textContent = isLast
+                    ? "You've learned every key group — amazing work! 🎓 Review again to keep it sharp — the steps loop forever."
+                    : "Great job! Ready for the next keys?";
                 resultsMessageEl.className = 'pass';
-                nextLessonBtn.textContent = isLast ? "Finish Learning" : "Next Step";
+                nextLessonBtn.textContent = isLast ? "♾️ Review Again" : "Next Step";
                 nextLessonBtn.classList.remove('hidden');
             } else {
                 resultsMessageEl.textContent = `Target was ${eff.wpm} WPM @ ${eff.acc}%. Let's try this step again!`;
@@ -1371,11 +1373,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (step < 0 || step >= CURRICULUM.length) return;
         learnState.step = step;
         const c = CURRICULUM[step];
-        document.getElementById('learn-step-label').textContent = `Step ${step + 1} of ${CURRICULUM.length}`;
+        const lap = learnLap();
+        document.getElementById('learn-step-label').textContent = step === CURRICULUM.length - 1 && lap > 0
+            ? `Step ${step + 1} of ${CURRICULUM.length} — Review Lap ${lap + 1} ♾️`
+            : `Step ${step + 1} of ${CURRICULUM.length}`;
         document.getElementById('learn-title').textContent = c.title;
         document.getElementById('learn-fingers').innerHTML = c.fingers;
         document.getElementById('learn-prev-btn').disabled = (step === 0);
-        document.getElementById('learn-next-btn').disabled = (step === CURRICULUM.length - 1);
+        document.getElementById('learn-next-btn').disabled = false; // infinite review: always can go next
         learnBanner.classList.remove('hidden');
         highlightLearnKeys(c.keys);
         startLesson({
@@ -1392,7 +1397,15 @@ document.addEventListener('DOMContentLoaded', () => {
         learnState.active = true;
         loadLearnStep(typeof step === 'number' ? step : 0);
     }
-    function learnNext() { if (learnState.step < CURRICULUM.length - 1) loadLearnStep(learnState.step + 1); }
+    function learnLap() { try { return parseInt(localStorage.getItem('typing.learn.lap')) || 0; } catch (e) { return 0; } }
+    function learnNext() {
+        if (learnState.step < CURRICULUM.length - 1) { loadLearnStep(learnState.step + 1); }
+        else {
+            // Step 9 is the review — loop back to Step 1 for endless review laps.
+            try { localStorage.setItem('typing.learn.lap', String(learnLap() + 1)); } catch (e) {}
+            loadLearnStep(0);
+        }
+    }
     function learnPrev() { if (learnState.step > 0) loadLearnStep(learnState.step - 1); }
     function exitLearn() {
         learnState.active = false;
@@ -1873,8 +1886,7 @@ document.addEventListener('DOMContentLoaded', () => {
     nextLessonBtn.addEventListener('click', () => {
         const al = state.activeLesson;
         if (al && al.isLearn) {
-            if (al.learnStep >= CURRICULUM.length - 1) exitLearn();
-            else learnNext();
+            learnNext(); // wraps from Step 9 back to Step 1 — endless review
         } else {
             showMissionBriefing(state.currentLessonIndex + 1);
         }
