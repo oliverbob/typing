@@ -809,14 +809,17 @@ def daily_complete(body: CoachIn, user: str = Depends(current_user)):
 SAY_CACHE_DIR = DATA_DIR / "say_cache"
 KOKORO_MODEL = DATA_DIR / "models" / "kokoro-v1.0.onnx"
 KOKORO_VOICES = DATA_DIR / "models" / "voices.bin"
-PIPER_MODEL = DATA_DIR / "voices" / "en_US-ryan-high.onnx"
+PIPER_VOICES = {
+    "ryan": DATA_DIR / "voices" / "en_US-ryan-high.onnx",       # bright, energetic (Tom)
+    "norman": DATA_DIR / "voices" / "en_US-norman-medium.onnx",  # deeper, rumbly (Roary)
+}
+DEFAULT_PIPER_VOICE = "ryan"
 DEFAULT_VOICE = "am_michael"  # natural American male (Kokoro)
 
 _kokoro = None
 _kokoro_tried = False
 _kokoro_lock = threading.Lock()
-_piper_voice = None
-_piper_tried = False
+_piper_voices = {}   # voice key -> loaded PiperVoice (or None)
 _piper_lock = threading.Lock()
 _synth_lock = threading.Lock()
 
@@ -874,34 +877,37 @@ def _kokoro_synth(text, voice, speed):
         return None
 
 
-def _get_piper_voice():
-    """Load the Piper fallback voice once (lazily). Returns None if unavailable."""
-    global _piper_voice, _piper_tried
-    if _piper_tried:
-        return _piper_voice
+def _get_piper_voice(voice: str = DEFAULT_PIPER_VOICE):
+    """Load one Piper voice lazily (cached per key). None if unavailable."""
+    key = voice if voice in PIPER_VOICES else DEFAULT_PIPER_VOICE
+    if key in _piper_voices:
+        return _piper_voices[key]
     with _piper_lock:
-        if _piper_tried:
-            return _piper_voice
-        try:
-            if PIPER_MODEL.exists():
-                from piper_tts import PiperVoice
-                _piper_voice = PiperVoice.load(str(PIPER_MODEL))
-                print(f"[tts] Piper fallback voice loaded: {PIPER_MODEL.name}")
-            else:
-                print("[tts] Piper model missing; espeak-ng only")
-        except Exception as exc:  # noqa: BLE001
-            print(f"[tts] Piper unavailable ({exc})")
-            _piper_voice = None
-        _piper_tried = True
-    return _piper_voice
+        if key not in _piper_voices:
+            model = PIPER_VOICES[key]
+            try:
+                if model.exists():
+                    from piper_tts import PiperVoice
+                    _piper_voices[key] = PiperVoice.load(str(model))
+                    print(f"[tts] Piper voice loaded: {model.name}")
+                else:
+                    print(f"[tts] Piper model missing: {model.name}; espeak-ng only")
+                    _piper_voices[key] = None
+            except Exception as exc:  # noqa: BLE001
+                print(f"[tts] Piper unavailable ({exc})")
+                _piper_voices[key] = None
+    return _piper_voices.get(key)
 
 
-def _piper_synth(text):
+def _piper_synth(text, voice: str = DEFAULT_PIPER_VOICE):
     import io
     import wave
+    vp = _get_piper_voice(voice)
+    if vp is None:
+        return None
     buf = io.BytesIO()
     with _synth_lock, wave.open(buf, "wb") as wf:
-        _piper_voice.synthesize_wav(text, wf)
+        vp.synthesize_wav(text, wf)
     buf.seek(0)
     return buf.getvalue()
 
@@ -930,7 +936,7 @@ def say(body: SayIn, request: Request):
         raise HTTPException(status_code=400, detail="No text to speak.")
     # Engine/voice-tagged cache key: bump TTS_ENGINE whenever the voice changes
     # so stale audio from a previous engine is never served again.
-    TTS_ENGINE = "kokoro-v1"
+    TTS_ENGINE = "kokoro-v2"
     key = hashlib.sha1(
         f"{TTS_ENGINE}|{body.engine}|{body.voice}|{body.speed}|{text}".encode()
     ).hexdigest()[:20]
@@ -942,11 +948,10 @@ def say(body: SayIn, request: Request):
         if engine in ("auto", "kokoro"):
             data = _kokoro_synth(text, body.voice, body.speed)
         if data is None and engine in ("auto", "piper"):
-            if _get_piper_voice() is not None:
-                try:
-                    data = _piper_synth(text)
-                except Exception:  # noqa: BLE001
-                    data = None
+            try:
+                data = _piper_synth(text, body.voice if body.voice in PIPER_VOICES else DEFAULT_PIPER_VOICE)
+            except Exception:  # noqa: BLE001
+                data = None
         if data is None:
             try:
                 data = _espeak_synth(text, int(body.speed * 165))

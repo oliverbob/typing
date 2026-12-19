@@ -933,7 +933,7 @@ document.addEventListener('DOMContentLoaded', () => {
         panel.classList.add('celebrating');
         const cheer = pick(BUDDY_LINES.cheer);
         buddySay(cheer, 5000);
-        speak(cheer);
+        roarSpeak(cheer);
         confettiBurst();
         clearTimeout(panel._celT);
         panel._celT = setTimeout(() => panel.classList.remove('celebrating'), 4500);
@@ -944,7 +944,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!panel) return;
         panel.classList.remove('celebrating');
         panel.classList.add('sad');
-        buddySay(pick(BUDDY_LINES.encourage), 5000);
+        const enc = pick(BUDDY_LINES.encourage);
+        buddySay(enc, 5000);
+        roarSpeak(enc);
         clearTimeout(panel._sadT);
         panel._sadT = setTimeout(() => panel.classList.remove('sad'), 4500);
     }
@@ -1251,7 +1253,11 @@ document.addEventListener('DOMContentLoaded', () => {
         fetch(API_BASE + '/api/say', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: String(item.text).slice(0, 600) }),
+            body: JSON.stringify(Object.assign(
+                { text: String(item.text).slice(0, 600) },
+                item.voice ? { voice: item.voice } : {},
+                item.speed ? { speed: item.speed } : {},
+            )),
         })
             .then(r => { if (!r.ok) throw new Error('say ' + r.status); return r.blob(); })
             .then(blob => {
@@ -1265,13 +1271,19 @@ document.addEventListener('DOMContentLoaded', () => {
             })
             .catch(() => { if (item.gen === tomGeneration) { tomPlaying = false; tomPlayNext(); } });
     }
-    function playServerSpeech(text) {
-        tomSpeechQueue.push({ text: text, gen: tomGeneration });
+    function playServerSpeech(text, opts) {
+        opts = opts || {};
+        tomSpeechQueue.push({ text: text, gen: tomGeneration, voice: opts.voice || null, speed: opts.speed || null });
         tomPlayNext();
+    }
+    // Roary the lion speaks with his own deep, rumbly server voice.
+    function roarSpeak(text) {
+        playServerSpeech(text, { voice: "norman", speed: 0.85 });
     }
     function speakRobust(text, opts) {
         opts = opts || {};
         if (!buddyVoiceOn) return false;
+        if (opts.roar) { roarSpeak(text); return true; }
         // Prefer a native browser voice when one exists (instant + natural).
         const v = ('speechSynthesis' in window) ? pickVoice() : null;
         if (v) {
@@ -1661,9 +1673,11 @@ document.addEventListener('DOMContentLoaded', () => {
         buddySay(pick(BUDDY_LINES.go), 2500);
     });
 
-    // Poke the buddies for a fun reaction
+    // Poke the buddies: Roary answers out loud in his deep lion voice.
     document.getElementById('buddy-panel').addEventListener('click', () => {
-        buddySay(pick(BUDDY_LINES.tickle), 2200);
+        const line = pick(BUDDY_LINES.tickle);
+        buddySay(line, 2200);
+        roarSpeak(line);
         const panel = document.getElementById('buddy-panel');
         panel.classList.remove('celebrating');
         panel.classList.add('celebrating');
