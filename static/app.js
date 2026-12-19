@@ -937,13 +937,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     function setDifficulty(diff) {
         if (!DIFFICULTY[diff]) return;
+        if (diff === difficulty) return;
         difficulty = diff;
         try { localStorage.setItem('typing.difficulty', diff); } catch (e) {}
         updateDifficultyUI();
         const lesson = state.activeLesson;
-        if (lesson && !lesson.isChallenge) {
-            const eff = effectiveTargets(lesson);
-            lessonTargetsEl.innerHTML = `Targets: <b>${eff.wpm} WPM</b> | <b>${eff.acc}% ACC</b>`;
+        if (lesson && !lesson.isChallenge && !lesson.isLearn) {
+            // Apply instantly: re-render the current mission with the new
+            // difficulty's text pool and targets — no page reload needed.
+            startLesson(lesson);
         }
         const line = diff === 'hard' ? 'Hard mode! Roar some speed! 🔥' : diff === 'easy' ? 'Easy does it. 🌱' : "Let's type! 🌿";
         buddySay(line, 2500);
@@ -1774,7 +1776,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!coachModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Escape' || e.key === 'Enter' || e.code === 'Space') coachCloseBtn.click(); return; }
         if (!resultsModal.classList.contains('hidden')) { e.preventDefault(); if (e.key === 'Enter' && !nextLessonBtn.classList.contains('hidden')) nextLessonBtn.click(); else if (e.key === ' ' || e.code === 'Space' || e.key === 'Tab') tryAgainBtn.click(); return; }
         // Safety net: if focus drifted (e.g. after closing Coach), pull it back so typing always lands.
-        if (document.activeElement !== inputFieldEl) inputFieldEl.focus();
+        // But never steal focus from a modal's input fields (custom-text textarea,
+        // coach box, etc.) or from any open modal — otherwise typing in them is impossible.
+        const ae = document.activeElement;
+        const inFormField = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable);
+        const anyModalOpen = ['mission-modal', 'map-modal', 'custom-modal', 'pit-modal', 'coach-modal', 'results-modal', 'user-modal', 'badges-modal']
+            .some(id => { const m = document.getElementById(id); return m && !m.classList.contains('hidden'); });
+        if (!inFormField && !anyModalOpen && ae !== inputFieldEl) inputFieldEl.focus();
         if (e.key === 'Tab' && document.activeElement === inputFieldEl) { e.preventDefault(); const start = inputFieldEl.selectionStart; inputFieldEl.value = inputFieldEl.value.substring(0, start) + ' ' + inputFieldEl.value.substring(start); inputFieldEl.selectionStart = inputFieldEl.selectionEnd = start + 1; inputFieldEl.dispatchEvent(new Event('input', { bubbles: true })); playKeySound('space'); return; }
         if (document.activeElement === inputFieldEl) { let keyType = 'normal'; if (e.key === 'Backspace') keyType = 'backspace'; else if (e.key === ' ' || e.code === 'Space') keyType = 'space'; else if (e.key === 'Enter') keyType = 'enter'; else if (e.key.length === 1) keyType = 'letter'; if (keyType !== 'normal' || (e.key.length === 1 && !e.ctrlKey && !e.altKey)) playKeySound(keyType); }
         const keyElement = document.querySelector(`.key[data-key="${e.code}"]`); if (keyElement) keyElement.classList.add('key-pressed');

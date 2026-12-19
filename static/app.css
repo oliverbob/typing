@@ -640,11 +640,12 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
     .diff-label { font-size: 0.8rem; opacity: 0.7; margin-right: 2px; }
     .diff-opt {
         background-color: var(--panel-hover-color); color: var(--text-color); border: 1px solid transparent;
-        border-radius: 14px; padding: 4px 12px; font-size: 0.8rem; cursor: pointer;
-        font-family: var(--font-body); transition: all 0.15s;
+        border-radius: 16px; padding: 10px 20px; font-size: 1rem; cursor: pointer; min-height: 44px;
+        font-family: var(--font-body); transition: all 0.15s; font-weight: 600;
     }
-    .diff-opt:hover { background-color: var(--panel-hover-color); }
-    .diff-opt.active { background-color: var(--main-color); color: #21252b; font-weight: 600; border-color: var(--main-color); }
+    .diff-opt:hover { background-color: var(--panel-hover-color); transform: scale(1.06); border-color: var(--main-color); }
+    .diff-opt:active { transform: scale(0.97); }
+    .diff-opt.active { background-color: var(--main-color); color: #21252b; font-weight: 700; border-color: var(--main-color); box-shadow: 0 0 10px rgba(97, 175, 239, 0.4); }
     #challenge-btn { background-color: #2f4a3a; }
     #challenge-btn:hover { background-color: #3a5c48; transform: scale(1.05); }
     #challenge-btn i { color: var(--correct-color); }
