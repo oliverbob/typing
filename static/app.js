@@ -1104,22 +1104,44 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // Robust speak: pick a real voice, set lang, resume (Chrome pause bug), cancel-then-speak.
     let currentServerAudio = null;
-    function playServerSpeech(text) {
+    // Smoothness queue: server TTS fetches arrive out of order (cache hits are
+    // instant, cold synthesis takes seconds). Queue them, play one at a time,
+    // and drop stale lines that waited too long so Tom never talks over
+    // himself or comments on something that already happened.
+    const tomSpeechQueue = [];
+    let tomPlaying = false;
+    let tomGeneration = 0;
+    function tomStopSpeech() {
+        tomGeneration++;                    // invalidate in-flight fetches + queued lines
+        tomSpeechQueue.length = 0;
         if (currentServerAudio) { try { currentServerAudio.pause(); } catch (e) {} currentServerAudio = null; }
+        tomPlaying = false;
+    }
+    function tomPlayNext() {
+        if (tomPlaying) return;
+        const item = tomSpeechQueue.shift();
+        if (!item) { tomPlaying = false; return; }
+        tomPlaying = true;
         fetch(API_BASE + '/api/say', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: String(text).slice(0, 600) }),
+            body: JSON.stringify({ text: String(item.text).slice(0, 600) }),
         })
             .then(r => { if (!r.ok) throw new Error('say ' + r.status); return r.blob(); })
             .then(blob => {
+                if (item.gen !== tomGeneration) { tomPlayNext(); return; }   // stale, skip
                 const url = URL.createObjectURL(blob);
                 const audio = new Audio(url);
                 currentServerAudio = audio;
                 audio.play().catch(() => {});
-                audio.onended = () => { URL.revokeObjectURL(url); if (currentServerAudio === audio) currentServerAudio = null; };
+                audio.onended = () => { URL.revokeObjectURL(url); if (currentServerAudio === audio) currentServerAudio = null; tomPlaying = false; tomPlayNext(); };
+                audio.onerror = () => { tomPlaying = false; tomPlayNext(); };
             })
-            .catch(() => {});
+            .catch(() => { if (item.gen === tomGeneration) { tomPlaying = false; tomPlayNext(); } });
+    }
+    function playServerSpeech(text) {
+        tomSpeechQueue.push({ text: text, gen: tomGeneration });
+        tomPlayNext();
     }
     function speakRobust(text, opts) {
         opts = opts || {};
@@ -1128,6 +1150,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const v = ('speechSynthesis' in window) ? pickVoice() : null;
         if (v) {
             try {
+                tomStopSpeech();   // queued server audio would talk over this
                 const synth = window.speechSynthesis;
                 synth.cancel();
                 const u = new SpeechSynthesisUtterance(text);
@@ -1243,28 +1266,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ---- Tom reacts to typos and corrections ----
     let lastTomTypo = 0, lastTomFix = 0;
+    let lastTomLine = -1;
+    function pickTomLine(arr) {
+        if (arr.length === 1) return arr[0];
+        let i;
+        do { i = Math.floor(Math.random() * arr.length); } while (i === lastTomLine);
+        lastTomLine = i;
+        return arr[i];
+    }
     function tomReact(kind) {
         const now = Date.now();
         if (kind === 'typo') {
-            if (now - lastTomTypo < 10000) return;   // max one nag per 10s
+            if (now - lastTomTypo < 15000) return;   // max one nag per 15s: smooth, not naggy
             lastTomTypo = now;
             const lines = [
-                "Whoops, a typo! Backspace and try again.",
-                "Small slip — fix it and keep going!",
-                "Careful! Backspace fixes it.",
-                "No worries, just backspace that one.",
+                "Whoops!",
+                "Small slip — fix it!",
+                "Backspace fixes it.",
+                "No worries, just fix it.",
             ];
-            gemmaSpeak(lines[Math.floor(Math.random() * lines.length)], { duration: 3500 });
+            gemmaSpeak(pickTomLine(lines), { duration: 3000 });
         } else if (kind === 'fixed') {
-            if (now - lastTomFix < 10000) return;
+            if (now - lastTomFix < 15000) return;
             lastTomFix = now;
             const lines = [
-                "Nice fix! That's the spirit.",
-                "Good correction — back on track!",
-                "Fixed it! Accuracy matters.",
-                "Clean edit — well done!",
+                "Nice fix!",
+                "Back on track!",
+                "Clean edit!",
+                "Good correction!",
             ];
-            gemmaSpeak(lines[Math.floor(Math.random() * lines.length)], { duration: 3000 });
+            gemmaSpeak(pickTomLine(lines), { duration: 2500 });
         }
     }
 
