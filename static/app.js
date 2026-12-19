@@ -293,6 +293,13 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 comboCount = 0;
                 updateComboDisplay();
+                if (state.isTestRunning) tomReact('typo');
+            }
+        } else if (newVal.length < prevInputLen) {
+            // Backspace: praise only when removing a character that was wrong.
+            const removedIdx = newVal.length;
+            if (state.isTestRunning && removedIdx < state.text.length && state.input[removedIdx] !== state.text[removedIdx]) {
+                tomReact('fixed');
             }
         }
         prevInputLen = newVal.length;
@@ -1232,6 +1239,33 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!line) return;
         if (!important && !gemmaCanReact()) return;  // reactive comments are rate-limited
         gemmaSpeak(line);
+    }
+
+    // ---- Tom reacts to typos and corrections ----
+    let lastTomTypo = 0, lastTomFix = 0;
+    function tomReact(kind) {
+        const now = Date.now();
+        if (kind === 'typo') {
+            if (now - lastTomTypo < 10000) return;   // max one nag per 10s
+            lastTomTypo = now;
+            const lines = [
+                "Whoops, a typo! Backspace and try again.",
+                "Small slip — fix it and keep going!",
+                "Careful! Backspace fixes it.",
+                "No worries, just backspace that one.",
+            ];
+            gemmaSpeak(lines[Math.floor(Math.random() * lines.length)], { duration: 3500 });
+        } else if (kind === 'fixed') {
+            if (now - lastTomFix < 10000) return;
+            lastTomFix = now;
+            const lines = [
+                "Nice fix! That's the spirit.",
+                "Good correction — back on track!",
+                "Fixed it! Accuracy matters.",
+                "Clean edit — well done!",
+            ];
+            gemmaSpeak(lines[Math.floor(Math.random() * lines.length)], { duration: 3000 });
+        }
     }
 
     // Called from updateStats(): watch WPM milestones + accuracy dips in real time.
