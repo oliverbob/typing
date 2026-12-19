@@ -535,6 +535,62 @@ async def upload_theme(file: UploadFile = File(...)):
     return {"ok": True, "name": name, "file": dest.name}
 
 
+
+PHOTO_DIR = STATIC_DIR / "themes" / "photos"
+PHOTO_TYPES = {
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+    ".gif": "image/gif", ".webp": "image/webp",
+}
+
+
+@app.post("/api/themes/photo")
+async def upload_photo(file: UploadFile = File(...)):
+    """Upload a photo to use as the page background.
+
+    Saves into static/themes/photos/ and returns its URL plus a theme name
+    the frontend can apply immediately.
+    """
+    fname = (file.filename or "").strip()
+    ext = Path(fname).suffix.lower()
+    if ext not in PHOTO_TYPES:
+        raise HTTPException(status_code=400, detail="Only JPG, PNG, GIF or WebP photos are accepted")
+    try:
+        raw = await file.read()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not read uploaded photo")
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Photo too large (max 10 MB)")
+    PHOTO_DIR.mkdir(parents=True, exist_ok=True)
+    stem = re.sub(r"[^a-zA-Z0-9_-]+", "-", Path(fname).stem)[:40].strip("-") or "photo"
+    dest = PHOTO_DIR / f"{stem}{ext}"
+    if dest.exists():
+        dest = PHOTO_DIR / f"{stem}-{int(time.time())}{ext}"
+    await run_in_threadpool(dest.write_bytes, raw)
+    name = dest.stem
+    log.info("Background photo uploaded: %s", dest.name)
+    return {
+        "ok": True,
+        "name": name,
+        "url": f"/themes/photos/{dest.name}",
+        "content_type": PHOTO_TYPES[ext],
+    }
+
+
+@app.get("/themes/photos/{fname}")
+def get_photo(fname: str):
+    """Serve an uploaded background photo with caching."""
+    safe = re.sub(r"[^a-zA-Z0-9_.-]", "", fname)
+    path = PHOTO_DIR / safe
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Photo not found")
+    ext = path.suffix.lower()
+    return FileResponse(
+        path,
+        media_type=PHOTO_TYPES.get(ext, "application/octet-stream"),
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
 @app.get("/api/health")
 def health():
     ollama_ok = False

@@ -322,6 +322,16 @@
                 <input type="file" id="theme-upload" accept=".json,application/json" style="display:none">
                 <div id="theme-upload-status" style="font-size:0.8rem; margin-top:6px; opacity:0.8;"></div>
             </div>
+            <div style="margin:0 0 1.2rem; padding:12px; border:1.5px dashed var(--panel-hover-color); border-radius:10px;">
+                <label for="theme-photo-upload" style="display:block; cursor:pointer; font-size:0.9rem;">
+                    <i class="fas fa-image"></i> Upload a photo background
+                </label>
+                <input type="file" id="theme-photo-upload" accept="image/*,.jpg,.jpeg,.png,.gif,.webp" style="display:none">
+                <div id="theme-photo-status" style="font-size:0.8rem; margin-top:6px; opacity:0.8;"></div>
+                <button id="theme-photo-clear" class="secondary hidden" style="margin-top:8px; font-size:0.8rem;">
+                    <i class="fas fa-times"></i> Remove photo
+                </button>
+            </div>
             <div class="modal-buttons">
                 <button id="theme-reset-btn" class="secondary" title="Reset to the Midnight default">Reset to Default</button>
                 <button id="theme-close-btn">Done</button>

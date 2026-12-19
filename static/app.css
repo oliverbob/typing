@@ -15,6 +15,13 @@
 }
 body {
     background-color: var(--bg-color);
+    /* Photo background (set via --bg-photo when a photo theme is active).
+       A dark scrim keeps text readable over any image. */
+    background-image: var(--bg-photo, none);
+    background-size: var(--bg-photo-size, cover);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
     transition: background-color 0.3s ease;
     color: var(--text-color);
     font-family: var(--font-body);
@@ -974,3 +981,16 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
         padding: 10px; font-family: var(--font-mono); font-size: 0.95rem; resize: vertical;
     }
     .modal-hint { opacity: 0.75; font-size: 0.9rem; margin: 0.3rem 0 0.8rem; }
+
+
+/* Readability scrim: when a photo background is active (--photo-scrim is set
+   by applyTheme), lay a subtle dark veil over the image so the UI stays legible. */
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: var(--photo-scrim, transparent);
+    pointer-events: none;
+    z-index: 0;
+}
+.container { position: relative; z-index: 1; }

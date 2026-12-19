@@ -1970,10 +1970,29 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     function applyTheme(name) {
         const t = (THEMES[name] && THEMES[name]) || THEMES.dark;
-        for (const [k, v] of Object.entries(t)) { if (k.startsWith('--')) document.documentElement.style.setProperty(k, v); }
+        for (const [k, v] of Object.entries(t)) {
+            if (!k.startsWith('--')) continue;
+            if (k === '--bg-photo' || k === '--bg-photo-size') continue; // set separately below
+            document.documentElement.style.setProperty(k, v);
+        }
+        // Photo background: applied via a layered background-image on body.
+        const photo = t['--bg-photo'];
+        if (photo) {
+            document.documentElement.style.setProperty('--bg-photo', `url("${photo}")`);
+            document.documentElement.style.setProperty('--bg-photo-size', t['--bg-photo-size'] || 'cover');
+            document.documentElement.style.setProperty('--photo-scrim', 'rgba(0, 0, 0, 0.35)');
+        } else {
+            document.documentElement.style.removeProperty('--bg-photo');
+            document.documentElement.style.removeProperty('--bg-photo-size');
+            document.documentElement.style.removeProperty('--photo-scrim');
+        }
         currentThemeName = name;
         document.querySelectorAll('.theme-swatch').forEach(s => s.classList.toggle('active', s.dataset.theme === name));
-        try { localStorage.setItem('typing.theme', name); } catch (e) {}
+        // Only persist color themes; photo themes are restored separately via
+        // typing.theme.photo so a removed photo never leaves a dangling name.
+        if (!t['--bg-photo']) {
+            try { localStorage.setItem('typing.theme', name); } catch (e) {}
+        }
     }
     function renderThemeSwatches() {
         const box = document.getElementById('theme-swatches');
@@ -2011,6 +2030,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const st = localStorage.getItem('typing.theme');
             if (st && THEMES[st] && st !== 'dark') applyTheme(st);
         } catch (e) {}
+        // Photo themes win over the plain color theme (restored last).
+        restorePhotoTheme();
     });
     document.getElementById('theme-btn').addEventListener('click', () => {
         document.getElementById('theme-modal').classList.remove('hidden');
@@ -2053,6 +2074,88 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.theme-swatch').forEach(sw => {
         sw.addEventListener('click', () => applyTheme(sw.dataset.theme));
     });
+
+    // ---- Photo backgrounds: upload an image, use it as the page background ----
+    const photoInput = document.getElementById('theme-photo-upload');
+    const photoStatus = document.getElementById('theme-photo-status');
+    const photoClear = document.getElementById('theme-photo-clear');
+
+    function photoThemeName() {
+        try { return localStorage.getItem('typing.theme.photo') || ''; } catch (e) { return ''; }
+    }
+    function setPhotoTheme(name, url) {
+        // Register (or update) a theme that layers the photo over the current palette.
+        const base = THEMES[currentThemeName] || THEMES.dark;
+        const colors = {};
+        for (const [k, v] of Object.entries(base)) {
+            if (k.startsWith('--')) colors[k] = v;
+        }
+        const photoTheme = Object.assign({}, colors, {
+            '--bg-photo': url,
+            label: 'Photo: ' + name,
+            emoji: '📷',
+        });
+        THEMES[name] = photoTheme;
+        try {
+            localStorage.setItem('typing.theme.photo', name);
+            localStorage.setItem('typing.theme.photo.url', url);
+        } catch (e) {}
+        renderThemeSwatches();
+        applyTheme(name);
+        if (photoClear) photoClear.classList.remove('hidden');
+    }
+    function clearPhotoTheme() {
+        const cur = photoThemeName();
+        try {
+            localStorage.removeItem('typing.theme.photo');
+            localStorage.removeItem('typing.theme.photo.url');
+        } catch (e) {}
+        if (cur && THEMES[cur] && THEMES[cur]['--bg-photo']) delete THEMES[cur]['--bg-photo'];
+        applyTheme(cur && THEMES[cur] && !THEMES[cur]['--bg-photo'] ? cur : 'dark');
+        renderThemeSwatches();
+        if (photoClear) photoClear.classList.add('hidden');
+        if (photoStatus) photoStatus.textContent = '';
+    }
+    if (photoInput && photoStatus) {
+        photoInput.addEventListener('change', async () => {
+            const file = photoInput.files && photoInput.files[0];
+            if (!file) return;
+            photoStatus.textContent = 'Uploading photo…';
+            try {
+                const fd = new FormData();
+                fd.append('file', file);
+                const res = await fetch(API_BASE + '/api/themes/photo', { method: 'POST', body: fd });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                const name = 'photo-' + Date.now();
+                setPhotoTheme(name, data.url);
+                photoStatus.textContent = '✅ Photo applied!';
+            } catch (err) {
+                photoStatus.textContent = '❌ ' + (err.message || 'Upload failed');
+            } finally {
+                photoInput.value = '';
+            }
+        });
+    }
+    if (photoClear) photoClear.addEventListener('click', clearPhotoTheme);
+    // Restore a previously chosen photo theme on load. The THEMES table is
+    // rebuilt from scratch each page load, so re-register the photo theme
+    // from the saved name + the photo URL stored alongside it. Must run AFTER
+    // loadFileThemes() completes, or the late applyTheme() would wipe it.
+    function restorePhotoTheme() {
+        const name = photoThemeName();
+        if (!name) return;
+        let url = '';
+        try { url = localStorage.getItem('typing.theme.photo.url') || ''; } catch (e) {}
+        if (!url) { clearPhotoTheme(); return; }
+        const base = THEMES.dark;
+        const colors = {};
+        for (const [k, v] of Object.entries(base)) if (k.startsWith('--')) colors[k] = v;
+        THEMES[name] = Object.assign({}, colors, { '--bg-photo': url, label: 'Photo', emoji: '📷' });
+        renderThemeSwatches();
+        applyTheme(name);
+        if (photoClear) photoClear.classList.remove('hidden');
+    }
 
     // Badges modal + sound toggle
     document.getElementById('badges-btn').addEventListener('click', () => { renderBadges(); badgesModal.classList.remove('hidden'); });
