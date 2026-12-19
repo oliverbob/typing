@@ -1808,6 +1808,31 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('theme-modal').addEventListener('click', (e) => {
         if (e.target.id === 'theme-modal') document.getElementById('theme-modal').classList.add('hidden');
     });
+    // Upload a theme file straight from the picker.
+    const themeUploadInput = document.getElementById('theme-upload');
+    const themeUploadStatus = document.getElementById('theme-upload-status');
+    if (themeUploadInput && themeUploadStatus) {
+        themeUploadInput.addEventListener('change', async () => {
+            const file = themeUploadInput.files && themeUploadInput.files[0];
+            if (!file) return;
+            themeUploadStatus.textContent = 'Uploading…';
+            try {
+                const fd = new FormData();
+                fd.append('file', file);
+                const res = await fetch(API_BASE + '/api/themes/upload', { method: 'POST', body: fd });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                themeUploadStatus.textContent = '✅ Added! Refreshing themes…';
+                await loadFileThemes();
+                renderThemeSwatches();
+                applyTheme(data.name);
+            } catch (err) {
+                themeUploadStatus.textContent = '❌ ' + (err.message || 'Upload failed');
+            } finally {
+                themeUploadInput.value = '';
+            }
+        });
+    }
     document.querySelectorAll('.theme-swatch').forEach(sw => {
         sw.addEventListener('click', () => applyTheme(sw.dataset.theme));
     });

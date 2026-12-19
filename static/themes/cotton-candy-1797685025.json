@@ -1,0 +1,14 @@
+{
+  "name": "Cotton Candy",
+  "label": "Cotton Candy",
+  "emoji": "\ud83c\udf6c",
+  "colors": {
+    "--bg-color": "#2b1a2e",
+    "--text-color": "#ffe3f1",
+    "--main-color": "#ff8ac2",
+    "--error-color": "#ff4d6d",
+    "--correct-color": "#8affc1",
+    "--panel-color": "#3d2440",
+    "--panel-hover-color": "#54335a"
+  }
+}

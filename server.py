@@ -27,10 +27,11 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -452,7 +453,7 @@ def list_themes():
             try:
                 data = json.loads(f.read_text(encoding="utf-8"))
             except Exception as exc:
-                logger.warning("Skipping theme file %s: %s", f.name, exc)
+                log.warning("Skipping theme file %s: %s", f.name, exc)
                 continue
             name = str(data.get("name") or f.stem).strip().lower().replace(" ", "-")[:32]
             colors = data.get("colors") or {}
@@ -470,6 +471,68 @@ def list_themes():
                 "colors": colors,
             }
     return {"themes": themes}
+
+
+THEME_KEYS = {
+    "--bg-color", "--text-color", "--main-color", "--error-color",
+    "--correct-color", "--panel-color", "--panel-hover-color",
+}
+THEME_COLOR_RE = re.compile(r"^[#a-zA-Z0-9(),. %\-]+$")
+
+
+def parse_theme_file(data: dict, fallback_name: str):
+    """Validate a theme dict; returns (name, entry) or raises ValueError."""
+    name = str(data.get("name") or fallback_name).strip().lower().replace(" ", "-")[:32]
+    if not re.fullmatch(r"[a-z0-9\-]+", name):
+        raise ValueError("Theme name may only contain letters, numbers, dashes")
+    colors = data.get("colors") or {}
+    if not isinstance(colors, dict) or not colors:
+        raise ValueError("Theme needs a non-empty 'colors' object")
+    clean = {}
+    for k, v in colors.items():
+        if k not in THEME_KEYS or not isinstance(v, str) or not THEME_COLOR_RE.fullmatch(v):
+            continue
+        clean[k] = v
+    if not clean:
+        raise ValueError("No valid color keys found (expected keys like --bg-color)")
+    entry = {
+        "label": str(data.get("label") or name.title())[:40],
+        "emoji": str(data.get("emoji") or "🎨")[:8],
+        "colors": clean,
+    }
+    return name, entry
+
+
+@app.post("/api/themes/upload")
+async def upload_theme(file: UploadFile = File(...)):
+    """Upload a theme JSON file into static/themes/ — appears in the picker instantly."""
+    fname = (file.filename or "").strip()
+    if not fname.lower().endswith(".json"):
+        raise HTTPException(status_code=400, detail="Only .json theme files are accepted")
+    try:
+        raw = await file.read()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not read uploaded file")
+    if len(raw) > 16_384:
+        raise HTTPException(status_code=400, detail="Theme file too large (max 16 KB)")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Theme file must be a JSON object")
+        name, _entry = parse_theme_file(data, Path(fname).stem)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid theme file: {exc}")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid theme file: not valid JSON")
+    folder = STATIC_DIR / "themes"
+    folder.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(r"[^a-zA-Z0-9_.-]", "-", Path(fname).name)[:60] or (name + ".json")
+    dest = folder / safe_name
+    if dest.exists():
+        dest = folder / f"{name}-{int(time.time())}.json"
+    await run_in_threadpool(dest.write_text, json.dumps(data, indent=2), "utf-8")
+    log.info("Theme uploaded: %s (%s)", dest.name, name)
+    return {"ok": True, "name": name, "file": dest.name}
 
 
 @app.get("/api/health")
