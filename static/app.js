@@ -1558,6 +1558,37 @@ document.addEventListener('DOMContentLoaded', () => {
         else showAuthModal('login');
     });
 
+    // ===== Theme picker: change background any time =====
+    const THEMES = {
+        dark:   { '--bg-color': '#31363f', '--text-color': '#dcdfe4', '--main-color': '#61afef', '--error-color': '#e06c75', '--correct-color': '#98c379', '--panel-color': '#21252b', '--panel-hover-color': '#3b4048' },
+        light:  { '--bg-color': '#f5f2ea', '--text-color': '#2f3437', '--main-color': '#2f81c7', '--error-color': '#d0505a', '--correct-color': '#4e9a3c', '--panel-color': '#ffffff', '--panel-hover-color': '#d9d4c8' },
+        ocean:  { '--bg-color': '#0e2a3d', '--text-color': '#cfe6f2', '--main-color': '#4fc3f7', '--error-color': '#ef6e7a', '--correct-color': '#6fd08c', '--panel-color': '#081c2b', '--panel-hover-color': '#1a4258' },
+        forest: { '--bg-color': '#1f3325', '--text-color': '#d7e8d0', '--main-color': '#8bc98a', '--error-color': '#e07a6a', '--correct-color': '#b5d968', '--panel-color': '#15251a', '--panel-hover-color': '#2e4a36' },
+        sunset: { '--bg-color': '#3d1f33', '--text-color': '#f3dbe8', '--main-color': '#f2a65a', '--error-color': '#ff6b81', '--correct-color': '#ffd166', '--panel-color': '#2b1524', '--panel-hover-color': '#57304a' },
+        paper:  { '--bg-color': '#e8e0cf', '--text-color': '#3a3226', '--main-color': '#a8622f', '--error-color': '#b3402f', '--correct-color': '#5c7a3d', '--panel-color': '#f7f2e6', '--panel-hover-color': '#cfc5ae' }
+    };
+    function applyTheme(name) {
+        const t = THEMES[name] || THEMES.dark;
+        for (const [k, v] of Object.entries(t)) document.documentElement.style.setProperty(k, v);
+        document.querySelectorAll('.theme-swatch').forEach(s => s.classList.toggle('active', s.dataset.theme === name));
+        try { localStorage.setItem('typing.theme', name); } catch (e) {}
+    }
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem('typing.theme') || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
+    document.getElementById('theme-btn').addEventListener('click', () => {
+        document.getElementById('theme-modal').classList.remove('hidden');
+    });
+    document.getElementById('theme-close-btn').addEventListener('click', () => {
+        document.getElementById('theme-modal').classList.add('hidden');
+    });
+    document.getElementById('theme-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'theme-modal') document.getElementById('theme-modal').classList.add('hidden');
+    });
+    document.querySelectorAll('.theme-swatch').forEach(sw => {
+        sw.addEventListener('click', () => applyTheme(sw.dataset.theme));
+    });
+
     // Badges modal + sound toggle
     document.getElementById('badges-btn').addEventListener('click', () => { renderBadges(); badgesModal.classList.remove('hidden'); });
     document.getElementById('badges-close-btn').addEventListener('click', () => badgesModal.classList.add('hidden'));

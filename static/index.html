@@ -106,6 +106,9 @@
             <button id="sound-btn" class="icon-btn" title="Toggle buddy voice">
                 <i class="fas fa-volume-high"></i>
             </button>
+            <button id="theme-btn" class="icon-btn" title="Change background theme">
+                <i class="fas fa-palette"></i>
+            </button>
         </div>
 
         <!-- Keyboard UI (inline) -->
@@ -265,5 +268,22 @@
 
     <!-- Inlined typing behavior (same logic as typing.js) -->
     <script src="app.js"></script>
+    <div id="theme-modal" class="modal-overlay hidden">
+        <div class="modal-content" style="max-width:360px">
+            <h2><i class="fas fa-palette"></i> Choose your vibe</h2>
+            <div id="theme-swatches" style="display:flex; gap:12px; justify-content:center; margin:1.2rem 0;">
+                <button class="theme-swatch" data-theme="dark"   title="Midnight"  aria-label="Midnight theme"></button>
+                <button class="theme-swatch" data-theme="light"  title="Daylight"  aria-label="Daylight theme"></button>
+                <button class="theme-swatch" data-theme="ocean"  title="Ocean"     aria-label="Ocean theme"></button>
+                <button class="theme-swatch" data-theme="forest" title="Jungle"    aria-label="Jungle theme"></button>
+                <button class="theme-swatch" data-theme="sunset" title="Sunset"    aria-label="Sunset theme"></button>
+                <button class="theme-swatch" data-theme="paper"  title="Paper"     aria-label="Paper theme"></button>
+            </div>
+            <p style="opacity:0.7; font-size:0.85rem; margin:0 0 1rem;">Changes apply instantly and are remembered.</p>
+            <div class="modal-buttons">
+                <button id="theme-close-btn">Done</button>
+            </div>
+        </div>
+    </div>
 </body>
 </html>
