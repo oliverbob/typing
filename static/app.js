@@ -1134,9 +1134,36 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (e) { /* fall through to server TTS */ }
         }
         // Fallback: server-side TTS (works even when the browser has no voices).
-        playServerSpeech(text);
-        return true;
+        return playServerSpeech(text);
     }
+
+    // Took's opening line, retried after the first user gesture: browsers
+    // block autoplay audio until the page has been clicked or typed on.
+    const TOOK_GREETING = "Hi, I\'m Took! I\'ll follow your typing and cheer you on.";
+    let tookGreetingPending = false;
+
+    function armGreetingRetry() {
+        document.removeEventListener('pointerdown', armGreetingRetry, true);
+        document.removeEventListener('keydown', armGreetingRetry, true);
+        if (tookGreetingPending) tookSpeakGreeting();
+    }
+
+    function tookSpeakGreeting() {
+        tookGreetingPending = false;
+        const bubble = document.getElementById('gemma-bubble');
+        if (bubble) {
+            bubble.textContent = TOOK_GREETING;
+            bubble.classList.remove('hidden');
+        }
+        const spoke = speakRobust(TOOK_GREETING, { rate: 1.0, pitch: 1.3, volume: 0.95 });
+        if (spoke !== false) {
+            tookGreetingPending = true;
+            document.addEventListener('pointerdown', armGreetingRetry, true);
+            document.addEventListener('keydown', armGreetingRetry, true);
+            setTimeout(() => { tookGreetingPending = false; }, 120000);
+        }
+    }
+
     function speak(text) { speakRobust(text, { rate: 1.05, pitch: 1.15 }); }
 
     // ---- Gemma: the vocal AI coach that follows your progress ----
@@ -1548,6 +1575,6 @@ document.addEventListener('DOMContentLoaded', () => {
         loadProgress();
     })();
     setTimeout(() => { const g = pick(BUDDY_LINES.greet); buddySay(g, 5000); speak(g); }, 900);
-    setTimeout(() => gemmaSpeak("Hi, I'm Took! I'll follow your typing and cheer you on. ✦", { speak: false, duration: 6000 }), 2600);
+    setTimeout(() => { gemmaSpeak(TOOK_GREETING, { speak: false, duration: 6000 }); tookSpeakGreeting(); }, 2600);
     console.log('Typing trainer initialized.');
 });
