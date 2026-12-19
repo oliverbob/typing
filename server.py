@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Ginto Typing Trainer — backend server.
+Took Typing Trainer — backend server.
 
 Serves the typing UI (static/index.html) and provides:
   * SQLite-backed progress tracking (sessions, per-lesson bests, streaks)
-  * A "Ginto Coach" endpoint that asks a local Ollama model for
+  * A "Took Coach" endpoint that asks a local Ollama model for
     personalized typing tips based on the user's real stats.
 
 Run:  python3 server.py            (defaults to 127.0.0.1:7865)
@@ -46,7 +46,7 @@ TOKEN_TTL_DAYS = int(os.environ.get("TYPING_TOKEN_TTL_DAYS", "30"))
 log = logging.getLogger("typing")
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-app = FastAPI(title="Ginto Typing Trainer", version="1.0.0")
+app = FastAPI(title="Took Typing Trainer", version="1.0.0")
 # Same-origin app: the UI is served from this server, so no CORS is needed.
 # If you ever host the frontend elsewhere, set TYPING_CORS_ORIGIN explicitly.
 _cors_origin = os.environ.get("TYPING_CORS_ORIGIN")
@@ -302,7 +302,7 @@ def compute_level(best_wpm: float, accuracy: float, streak: int) -> dict:
 
 
 def weak_profile(user_id: str, max_sessions: int = 25) -> dict:
-    """Aggregate missed characters/words across recent sessions for Ginto."""
+    """Aggregate missed characters/words across recent sessions for Took."""
     with db() as conn:
         rows = conn.execute(
             "SELECT errors_json FROM sessions WHERE user_id = ? "
@@ -394,7 +394,7 @@ def ollama_chat(messages: list, timeout: int = 120) -> str:
 # --------------------------------------------------------------------------
 
 class SessionIn(BaseModel):
-    lesson_index: int = Field(..., ge=-1)  # -1 = Ginto Challenge
+    lesson_index: int = Field(..., ge=-1)  # -1 = Took Challenge
     lesson_title: str = Field("", max_length=200)
     wpm: int = Field(0, ge=0, le=1000)
     accuracy: float = Field(0, ge=0, le=100)
@@ -589,7 +589,7 @@ def coach(body: CoachIn, user: str = Depends(current_user)):
     try:
         reply = ollama_chat(
             [
-                {"role": "system", "content": "You are Ginto, a typing coach."},
+                {"role": "system", "content": "You are Took, a typing coach."},
                 {"role": "user", "content": prompt},
             ]
         )
@@ -645,7 +645,7 @@ def _fallback_challenge(progress: dict, weak: dict) -> dict:
     filler = " ".join(words) if words else "the quick brown fox jumps"
     text = f"{filler}. {filler}. " * 2
     return {
-        "title": "Ginto Challenge",
+        "title": "Took Challenge",
         "text": text.strip(),
         "target_wpm": max(10, base + 5),
         "target_acc": 95,
@@ -701,7 +701,7 @@ def challenge(body: CoachIn, user: str = Depends(current_user)):
         if difficulty not in ("easy", "medium", "hard"):
             difficulty = "medium"
         challenge_obj = {
-            "title": str(data.get("title", "Ginto Challenge")).strip()[:80] or "Ginto Challenge",
+            "title": str(data.get("title", "Took Challenge")).strip()[:80] or "Took Challenge",
             "text": text,
             "target_wpm": target_wpm,
             "target_acc": target_acc,

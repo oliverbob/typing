@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start the Ginto Typing Trainer (UI + progress API + Gemma coach).
+# Start the Took Typing Trainer (UI + progress API + Gemma coach).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -7,7 +7,7 @@ PORT="${TYPING_PORT:-7788}"
 
 # If the app is already up (e.g. started by systemd at boot), don't double-start.
 if command -v curl >/dev/null 2>&1 && curl -sf -m 2 "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
-    echo "Ginto Typing Trainer is already running on port ${PORT}."
+    echo "Took Typing Trainer is already running on port ${PORT}."
     exit 0
 fi
 

@@ -1,6 +1,6 @@
-# Ginto Typing Trainer
+# Took Typing Trainer
 
-A touch-typing trainer with the same UI as `ginto.ai/public/typing.html`, enhanced with:
+A touch-typing trainer with the same UI as `took.ai/public/typing.html`, enhanced with:
 
 - **SQLite progress tracking** — every lesson attempt is recorded; best WPM/accuracy
   per lesson, attempt counts, pass marks, total practice time, and day streaks.

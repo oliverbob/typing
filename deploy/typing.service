@@ -1,5 +1,5 @@
 [Unit]
-Description=Ginto Typing Trainer (UI + SQLite progress + Gemma coach)
+Description=Took Typing Trainer (UI + SQLite progress + Gemma coach)
 After=network.target
 
 [Service]

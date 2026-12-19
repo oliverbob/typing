@@ -757,7 +757,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const data = await api('/api/coach', { method: 'POST', body: JSON.stringify({ user: user || 'guest' }), timeout: 120000 });
             coachResponseEl.textContent = data.tips;
-            coachMetaEl.textContent = `Spoken by Ginto — your stats never leave this machine.`;
+            coachMetaEl.textContent = `Spoken by Took — your stats never leave this machine.`;
             gemmaSpeak(data.tips, { duration: Math.min(20000, 3000 + data.tips.length * 55) });
         } catch (e) {
             coachResponseEl.className = 'error';
@@ -884,7 +884,7 @@ document.addEventListener('DOMContentLoaded', () => {
         { id: 'streak', emoji: '📅', name: 'On a Roll', desc: 'Practice 3 days in a row', test: p => (p.streak_days || 0) >= 3 },
         { id: 'explorer', emoji: '🗺️', name: 'Explorer', desc: 'Pass 4 missions', test: p => countPassed(p) >= 4 },
         { id: 'champion', emoji: '👑', name: 'Jungle Champion', desc: 'Pass every mission', test: p => countPassed(p) >= lessons.length },
-        { id: 'challenge', emoji: '🏆', name: 'Fearless', desc: 'Beat a Ginto challenge', test: () => challengesWon >= 1 },
+        { id: 'challenge', emoji: '🏆', name: 'Fearless', desc: 'Beat a Took challenge', test: () => challengesWon >= 1 },
     ];
     function countPassed(p) {
         return Object.entries((p && p.per_lesson) || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && e.passed).length;
@@ -1252,7 +1252,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const btn = challengeBtn;
         btn.disabled = true;
         const orig = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Ginto…';
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Took…';
         try {
             const data = await api('/api/challenge', { method: 'POST', body: JSON.stringify({ user: user || 'guest' }), timeout: 90000 });
             const c = data.challenge;
@@ -1462,10 +1462,10 @@ document.addEventListener('DOMContentLoaded', () => {
         panel._celT = setTimeout(() => panel.classList.remove('celebrating'), 1500);
     });
 
-    // Click Ginto's orb → she speaks aloud (handy audio test)
-    const gintoOrb = document.getElementById('gemma-orb');
-    if (gintoOrb) gintoOrb.addEventListener('click', () => {
-        gemmaSpeak("Hi, I'm Ginto! I follow your typing and cheer you on. Click me anytime to hear from me.", { duration: 6000 });
+    // Click Took's orb → she speaks aloud (handy audio test)
+    const tookOrb = document.getElementById('gemma-orb');
+    if (tookOrb) tookOrb.addEventListener('click', () => {
+        gemmaSpeak("Hi, I'm Took! I follow your typing and cheer you on. Click me anytime to hear from me.", { duration: 6000 });
     });
 
     // --- v2 wiring ---
@@ -1548,6 +1548,6 @@ document.addEventListener('DOMContentLoaded', () => {
         loadProgress();
     })();
     setTimeout(() => { const g = pick(BUDDY_LINES.greet); buddySay(g, 5000); speak(g); }, 900);
-    setTimeout(() => gemmaSpeak("Hi, I'm Ginto! I'll follow your typing and cheer you on. ✦", { speak: false, duration: 6000 }), 2600);
+    setTimeout(() => gemmaSpeak("Hi, I'm Took! I'll follow your typing and cheer you on. ✦", { speak: false, duration: 6000 }), 2600);
     console.log('Typing trainer initialized.');
 });
