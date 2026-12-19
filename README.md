@@ -1,4 +1,4 @@
-# Took Typing Trainer
+# Tom Typing Trainer
 
 A touch-typing trainer with the same UI as `took.ai/public/typing.html`, enhanced with:
 
