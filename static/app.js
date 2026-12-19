@@ -469,7 +469,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!raceTrack) return;
         raceTotal = lesson.text.length;
         // GHOST_PACE slows the cheetah: it runs at a fraction of target pace.
-        const GHOST_PACE = 0.6;
+        // 0.06 = 10x slower than the old 0.6, so the cheetah ambles.
+        const GHOST_PACE = 0.06;
         raceTargetCps = (lesson.targetWpm * 5 * GHOST_PACE) / 60; // chars per second
         raceStart = null;
         raceActive = true;
