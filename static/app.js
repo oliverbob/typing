@@ -1968,7 +1968,8 @@ document.addEventListener('DOMContentLoaded', () => {
         ocean:  { '--bg-color': '#0e2a3d', '--text-color': '#cfe6f2', '--main-color': '#4fc3f7', '--error-color': '#ef6e7a', '--correct-color': '#6fd08c', '--panel-color': '#081c2b', '--panel-hover-color': '#1a4258' , label: 'Ocean', emoji: '🌊' },
         forest: { '--bg-color': '#1f3325', '--text-color': '#d7e8d0', '--main-color': '#8bc98a', '--error-color': '#e07a6a', '--correct-color': '#b5d968', '--panel-color': '#15251a', '--panel-hover-color': '#2e4a36' , label: 'Jungle', emoji: '🌴' },
         sunset: { '--bg-color': '#3d1f33', '--text-color': '#f3dbe8', '--main-color': '#f2a65a', '--error-color': '#ff6b81', '--correct-color': '#ffd166', '--panel-color': '#2b1524', '--panel-hover-color': '#57304a' , label: 'Sunset', emoji: '🌅' },
-        paper:  { '--bg-color': '#e8e0cf', '--text-color': '#3a3226', '--main-color': '#a8622f', '--error-color': '#b3402f', '--correct-color': '#5c7a3d', '--panel-color': '#f7f2e6', '--panel-hover-color': '#cfc5ae' , label: 'Paper', emoji: '📜' }
+        paper:  { '--bg-color': '#e8e0cf', '--text-color': '#3a3226', '--main-color': '#a8622f', '--error-color': '#b3402f', '--correct-color': '#5c7a3d', '--panel-color': '#f7f2e6', '--panel-hover-color': '#cfc5ae' , label: 'Paper', emoji: '📜' },
+        rainbow: { '--bg-color': '#ff5959', '--bg-image': 'linear-gradient(120deg, #ff5959, #ffbd69, #fffa86, #77dd77, #66c0ff, #ba9dff, #f7a8ff, #ff5959)', '--bg-size': '400% 400%', '--bg-anim': 'rainbow-bg 12s ease infinite', '--text-color': '#ffffff', '--main-color': '#ffffff', '--error-color': '#ff2e4d', '--correct-color': '#7CFC00', '--panel-color': 'rgba(0, 0, 0, 0.45)', '--panel-hover-color': 'rgba(255, 255, 255, 0.25)', label: 'Rainbow', emoji: '🌈' }
     };
     function applyTheme(name) {
         const t = (THEMES[name] && THEMES[name]) || THEMES.dark;
@@ -1976,6 +1977,16 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!k.startsWith('--')) continue;
             if (k === '--bg-photo' || k === '--bg-photo-size') continue; // set separately below
             document.documentElement.style.setProperty(k, v);
+        }
+        // Rainbow theme: animated gradient background (or clear it for others).
+        if (t['--bg-image']) {
+            document.documentElement.style.setProperty('--bg-image', t['--bg-image']);
+            document.documentElement.style.setProperty('--bg-size', t['--bg-size'] || '400% 400%');
+            document.documentElement.style.setProperty('--bg-anim', t['--bg-anim'] || '');
+        } else {
+            document.documentElement.style.removeProperty('--bg-image');
+            document.documentElement.style.removeProperty('--bg-size');
+            document.documentElement.style.removeProperty('--bg-anim');
         }
         // Photo background: applied via a layered background-image on body.
         const photo = t['--bg-photo'];

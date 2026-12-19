@@ -17,7 +17,9 @@ body {
     background-color: var(--bg-color);
     /* Photo background (set via --bg-photo when a photo theme is active).
        A dark scrim keeps text readable over any image. */
-    background-image: var(--bg-photo, none);
+    background-image: var(--bg-photo, none), var(--bg-image, none);
+    background-size: var(--bg-photo-size, cover), var(--bg-size, cover);
+    animation: var(--bg-anim, none);
     background-size: var(--bg-photo-size, cover);
     background-position: center;
     background-repeat: no-repeat;
@@ -943,6 +945,12 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
 .theme-swatch[data-theme="forest"]{ background: #1f3325; }
 .theme-swatch[data-theme="sunset"]{ background: #3d1f33; }
 .theme-swatch[data-theme="paper"] { background: #e8e0cf; }
+.theme-swatch[data-theme="rainbow"] { background: linear-gradient(120deg, #ff5959, #ffbd69, #fffa86, #77dd77, #66c0ff, #ba9dff, #f7a8ff); }
+@keyframes rainbow-bg {
+    0% { background-position: 0% 50%, center; }
+    50% { background-position: 100% 50%, center; }
+    100% { background-position: 0% 50%, center; }
+}
 
     /* ---- Tom's pet widget ---- */
     #pet-widget {
