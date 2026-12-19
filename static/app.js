@@ -279,8 +279,10 @@ document.addEventListener('DOMContentLoaded', () => {
         textChars.forEach((char, index) => {
             if (index === inputChars.length) htmlElements.push('<span class="cursor"></span>');
             let className = (index < inputChars.length) ? (inputChars[index] === char ? 'correct' : 'incorrect') : '';
+            let styleAttr = '';
+            if (inputChars[index] === char && char !== ' ') styleAttr = ` style="color:hsl(${(index * 25) % 360}, 90%, 65%)"`;
             if (index >= hintFrom && index < hintTo) className += ' hint-glow';
-            htmlElements.push(`<span class="${className}">${escapeHtml(char)}</span>`);
+            htmlElements.push(`<span class="${className}"${styleAttr}>${escapeHtml(char)}</span>`);
         });
         if (inputChars.length === textChars.length && !textDisplayEl.querySelector('.cursor')) htmlElements.push('<span class="cursor"></span>');
         textDisplayEl.innerHTML = htmlElements.join('');
