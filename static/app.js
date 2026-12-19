@@ -1805,6 +1805,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('theme-close-btn').addEventListener('click', () => {
         document.getElementById('theme-modal').classList.add('hidden');
     });
+    document.getElementById('theme-reset-btn').addEventListener('click', () => {
+        applyTheme('dark');
+        showToast('Theme reset to Midnight 🌙', 'success');
+    });
     document.getElementById('theme-modal').addEventListener('click', (e) => {
         if (e.target.id === 'theme-modal') document.getElementById('theme-modal').classList.add('hidden');
     });

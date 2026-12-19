@@ -163,6 +163,8 @@ body {
 .modal-buttons { margin-top: 2rem; display: flex; gap: 1rem; justify-content: center; }
 .modal-buttons button { background-color: var(--main-color); color: #21252b; border: none; padding: 0.8rem 2rem; border-radius: 5px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: transform 0.2s; }
 .modal-buttons button:hover { transform: scale(1.05); }
+.modal-buttons button.secondary { background-color: var(--panel-hover-color); color: var(--text-color); }
+.modal-buttons button.secondary:hover { background-color: var(--panel-hover-color); }
 .hidden { display: none !important; }
 .pass { color: var(--correct-color); }
 .fail { color: var(--error-color); }
