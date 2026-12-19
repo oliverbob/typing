@@ -1480,7 +1480,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // Roary the lion speaks with his own deep, rumbly server voice.
     function roarSpeak(text) {
-        playServerSpeech(text, { voice: "norman", speed: 0.85 });
+        playServerSpeech(text, { voice: "norman", speed: 0.7 });
     }
     // Bo the warthog speaks in a low, wobbly version of the same voice.
     function boSpeak(text) {
