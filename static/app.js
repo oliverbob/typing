@@ -539,7 +539,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!lesson) return;
         const finalWpm = parseInt(wpmEl.textContent);
         const finalAcc = parseInt(accuracyEl.textContent);
-        if (resultsTitleEl) resultsTitleEl.textContent = lesson.isLearn ? "Step Complete!" : lesson.isChallenge ? "Challenge Complete!" : "Mission Complete";
+        // Title reflects the ACTUAL outcome — no more "Mission Complete" on a fail.
+        if (resultsTitleEl) {
+            const eff0 = effectiveTargets(lesson);
+            const won = finalWpm >= eff0.wpm && finalAcc >= eff0.acc;
+            resultsTitleEl.textContent = won
+                ? (lesson.isLearn ? "Step Complete! 🎉" : lesson.isChallenge ? "Challenge Complete! 🎉" : "Mission Complete! 🎉")
+                : (lesson.isLearn ? "Not Quite — Try Again! 💪" : lesson.isChallenge ? "Not Quite — Try Again! 💪" : "Mission Failed 💪");
+            resultsTitleEl.classList.toggle('fail-title', !won);
+        }
         resultsSummaryEl.innerHTML = `Your Speed: <b>${finalWpm} WPM</b> | Your Accuracy: <b>${finalAcc}%</b>`;
         const eff = effectiveTargets(lesson);
         const passed = finalWpm >= eff.wpm && finalAcc >= eff.acc;
