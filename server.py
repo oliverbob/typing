@@ -7,7 +7,7 @@ Serves the typing UI (static/index.html) and provides:
   * A "Tom Coach" endpoint that asks a local Ollama model for
     personalized typing tips based on the user's real stats.
 
-Run:  python3 server.py            (defaults to 127.0.0.1:7865)
+Run:  python3 server.py            (defaults to 0.0.0.0:7788)
 Env:  TYPING_HOST, TYPING_PORT, OLLAMA_URL, TYPING_COACH_MODEL
 """
 
@@ -39,7 +39,7 @@ STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "typing.db"
 
-HOST = os.environ.get("TYPING_HOST", "127.0.0.1")
+HOST = os.environ.get("TYPING_HOST", "0.0.0.0")
 PORT = int(os.environ.get("TYPING_PORT", "7788"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 COACH_MODEL = os.environ.get("TYPING_COACH_MODEL", "gemma4:latest")
