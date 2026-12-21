@@ -55,12 +55,11 @@ Ollama must be running for the Coach button (`curl http://127.0.0.1:11434/api/ta
 
 ## Optional: run as a systemd user service
 
-```bash
-mkdir -p ~/.config/systemd/user
-cp deploy/typing.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now typing.service
-```
+`./run.sh install` writes a systemd user unit for *this checkout*, enables it,
+and turns on linger so the app also starts at boot without logging in (it
+falls back to `sudo` only if linger can't be enabled as your user). It is
+idempotent — re-run after moving or cloning the repo elsewhere. Manage it with
+`systemctl --user status|restart typing`.
 
 ## Data
 
