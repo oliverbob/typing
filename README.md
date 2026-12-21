@@ -16,6 +16,12 @@ A touch-typing trainer with the same UI as `took.ai/public/typing.html`, enhance
   static file on silverqueen.pro), progress falls back to `localStorage` and everything
   else keeps working.
 
+## Contributors
+
+Everything before Tom (the typing buddy) was introduced was created by
+**oliverbob**. From Tom's introduction onward, the project has been mostly
+maintained by **Dave**.
+
 ## Quick start
 
 ```bash
