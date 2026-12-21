@@ -1442,7 +1442,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!cachedVoices.length) refreshVoices();
         const en = cachedVoices.filter(v => /^en/i.test(v.lang || ''));
         const pool = en.length ? en : cachedVoices;
-        return pool.find(v => /natural|google|samantha|daniel|karen|moira|zira/i.test(v.name)) || pool[0] || null;
+        // Prefer male voices (Tom is a guy) — known male names first, then a
+        // Google "Male" variant, then any male-sounding name as a last resort.
+        const maleRe = /daniel|david|mark|james|george|fred|alex|tom|guy|male/i;
+        return (
+            pool.find(v => /male/i.test(v.name)) ||
+            pool.find(v => /natural|google/i.test(v.name) && maleRe.test(v.name)) ||
+            pool.find(v => maleRe.test(v.name)) ||
+            pool[0] || null
+        );
     }
     // Robust speak: pick a real voice, set lang, resume (Chrome pause bug), cancel-then-speak.
     let currentServerAudio = null;
