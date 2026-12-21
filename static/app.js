@@ -2407,6 +2407,155 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Panel: unit progress + lesson cards for current tab.
         renderHomePanel();
+        updateCertButton();
+    }
+
+    // ---- Unit certificate ----
+    // Splits the curriculum into units (like typing.com) and prints a
+    // certificate when the current unit is fully passed.
+    const UNIT_NAMES = ['Unit 1 — Getting Started', 'Unit 2 — Top & Bottom Rows', 'Unit 3 — Sentences & Numbers'];
+    function unitForStep(i) { return Math.floor(i / 5); }
+    function homeUnitName() {
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const firstUndone = CURRICULUM.findIndex((_, i) => !done.includes(i));
+        const u = firstUndone === -1 ? unitForStep(CURRICULUM.length - 1) : unitForStep(firstUndone);
+        return UNIT_NAMES[Math.min(u, UNIT_NAMES.length - 1)];
+    }
+    // ============ Progress report (printable) ============
+    function buildProgressReport() {
+        const p = homeStats();
+        const learned = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const per = p.per_lesson || {};
+        const xp = homeTotalXp();
+        const lvl = treeLevelFor(xp);
+        const passedMissions = lessons.map((L, i) => !!(per[String(i)] && per[String(i)].passed));
+        const passedCount = passedMissions.filter(Boolean).length;
+        const gamesBest = (() => {
+            try { return JSON.parse(localStorage.getItem('typing.games.best') || '{}'); } catch (e) { return {}; }
+        })();
+        const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+        const missionRows = lessons.map((L, i) => {
+            const e = per[String(i)] || {};
+            return `<tr class="${e.passed ? 'ok' : ''}">
+                <td>${i + 1}</td><td class="ttl">${esc(L.title.replace(/^Mission \d+: /, ''))}</td>
+                <td>${L.targetWpm} / ${L.targetAcc}%</td>
+                <td>${e.best_wpm || '—'}</td><td>${e.best_accuracy ? e.best_accuracy + '%' : '—'}</td>
+                <td>${e.attempts || 0}</td>
+                <td>${e.passed ? '<span class="rp-pass">✓ Passed</span>' : '<span class="rp-fail">Not yet</span>'}</td></tr>`;
+        }).join('');
+
+        const learnRows = CURRICULUM.map((c, i) => {
+            const done = learned.includes(i);
+            return `<tr class="${done ? 'ok' : ''}"><td>Step ${i + 1}</td><td class="ttl">${esc(c.title || c.name || ('Step ' + (i + 1)))}</td>
+                <td>${done ? '<span class="rp-pass">✓ Done</span>' : '<span class="rp-fail">Pending</span>'}</td></tr>`;
+        }).join('');
+
+        const gameRows = Object.entries(gamesBest).map(([k, v]) =>
+            `<tr><td class="ttl">${esc(k)}</td><td>${v}</td></tr>`).join('') ||
+            '<tr><td class="ttl" colspan="2">No game scores yet</td></tr>';
+
+        const total = passedCount + learned.length;
+        const overallPct = Math.min(100, Math.round(total / (lessons.length + CURRICULUM.length) * 100));
+
+        return `
+        <div class="rp-summary">
+            <div class="rp-card"><div class="rp-num">${xp}</div><div>XP · ${esc(TREE_LEVELS[lvl])}</div></div>
+            <div class="rp-card"><div class="rp-num">${overallPct}%</div><div>Course complete</div></div>
+            <div class="rp-card"><div class="rp-num">${passedCount}/${lessons.length}</div><div>Missions passed</div></div>
+            <div class="rp-card"><div class="rp-num">${learned.length}/${CURRICULUM.length}</div><div>Learn steps</div></div>
+            <div class="rp-card"><div class="rp-num">${p.best_wpm || 0}</div><div>Best WPM</div></div>
+            <div class="rp-card"><div class="rp-num">${p.best_accuracy || 100}%</div><div>Best accuracy</div></div>
+            <div class="rp-card"><div class="rp-num">${p.streak_days || 0}</div><div>Day streak</div></div>
+            <div class="rp-card"><div class="rp-num">${formatDuration(p.total_practice_seconds || 0)}</div><div>Practice time</div></div>
+        </div>
+        <h3>Missions</h3>
+        <table class="rp-table"><thead><tr><th>#</th><th>Mission</th><th>Target</th><th>Best WPM</th><th>Best Acc</th><th>Attempts</th><th>Status</th></tr></thead>
+        <tbody>${missionRows}</tbody></table>
+        <h3>Learn to Type steps</h3>
+        <table class="rp-table"><thead><tr><th>Step</th><th>Title</th><th>Status</th></tr></thead>
+        <tbody>${learnRows}</tbody></table>
+        <h3>Best game scores</h3>
+        <table class="rp-table"><thead><tr><th>Game</th><th>Best</th></tr></thead>
+        <tbody>${gameRows}</tbody></table>`;
+    }
+
+    function openProgressReport() {
+        const modal = document.getElementById('report-modal');
+        const body = document.getElementById('report-body');
+        if (!modal || !body) return;
+        body.innerHTML = buildProgressReport();
+        modal.classList.remove('hidden');
+    }
+
+    function printUnitCertificate() {
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const p = homeStats();
+        const unit = homeUnitName();
+        const stepsDone = CURRICULUM.map((_, i) => i).filter(i => done.includes(i)).length;
+        const name = currentUserId() || 'Typing Student';
+        const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+        const w = document.getElementById('cert-print-window');
+        if (w) w.remove();
+        const win = window.open('', 'cert-print-window');
+        if (!win) { alert('Please allow pop-ups for this site to print the certificate.'); return; }
+        win.document.write(`<!DOCTYPE html><html><head><title>Typing Certificate</title>
+<style>
+  @page { size: landscape; margin: 0; }
+  body { font-family: Georgia, 'Times New Roman', serif; margin: 0; padding: 0; background: #fff; }
+  .cert { width: 100%; height: 100vh; box-sizing: border-box; padding: 34px; }
+  .frame { border: 6px double #1d6fa5; border-radius: 14px; height: 100%; box-sizing: border-box;
+           padding: 30px 50px; text-align: center; position: relative; background:
+           linear-gradient(135deg, #fdfaf1 0%, #ffffff 50%, #fdfaf1 100%); }
+  h1 { font-size: 40px; margin: 6px 0 2px; color: #1d6fa5; letter-spacing: 2px; }
+  h2 { font-size: 20px; margin: 0 0 18px; color: #444; font-weight: normal; }
+  .name { font-size: 44px; font-style: italic; color: #111; margin: 10px 0; }
+  .name-line { border-bottom: 2px solid #999; width: 60%; margin: 0 auto 18px; padding-bottom: 6px; }
+  .unit { font-size: 22px; font-weight: bold; color: #1d6fa5; margin: 8px 0; }
+  .stats { font-size: 16px; color: #555; margin: 14px 0; }
+  .sign { display: flex; justify-content: space-around; margin-top: 42px; }
+  .sign div { border-top: 2px solid #333; width: 220px; padding-top: 6px; font-size: 15px; color: #333; }
+  .seal { position: absolute; right: 70px; bottom: 55px; width: 95px; height: 95px; border-radius: 50%;
+          background: radial-gradient(circle at 35% 35%, #ffe27a, #f5b942); border: 3px solid #d99a1f;
+          display: flex; align-items: center; justify-content: center; font-size: 42px; }
+  .stars { font-size: 26px; color: #f5b942; letter-spacing: 6px; }
+</style></head><body><div class="cert"><div class="frame">
+  <h1>🏆 TYPING CERTIFICATE 🏆</h1>
+  <h2>This certifies that</h2>
+  <div class="name-line"><div class="name">${name}</div></div>
+  <h2>has successfully completed</h2>
+  <div class="unit">${unit}</div>
+  <div class="stars">★ ★ ★ ★ ★</div>
+  <div class="stats">${stepsDone} of ${CURRICULUM.length} lessons passed · Best speed ${p.best_wpm || 0} WPM · Best accuracy ${p.best_accuracy || 100}% · ${today}</div>
+  <div class="sign">
+    <div>Instructor — Tom</div>
+    <div>Date — ${today}</div>
+  </div>
+  <div class="seal">🥇</div>
+</div></div>
+<script>
+  window.onload = function () { setTimeout(function () { window.print(); }, 300); };
+  <\/script>
+</body></html>`);
+        win.document.close();
+    }
+    function updateCertButton() {
+        const btn = document.getElementById('home-cert-btn');
+        if (!btn) return;
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const pct = Math.round((done.length / CURRICULUM.length) * 100);
+        // Certificate unlocks per unit: printable once the unit you are working on is fully passed,
+        // or once the whole course is done.
+        const u = (() => {
+            const firstUndone = CURRICULUM.findIndex((_, i) => !done.includes(i));
+            return firstUndone === -1 ? unitForStep(CURRICULUM.length - 1) : unitForStep(firstUndone);
+        })();
+        const unitIdx = Math.min(u, UNIT_NAMES.length - 1);
+        const unitSteps = CURRICULUM.map((_, i) => i).filter(i => unitForStep(i) === unitIdx);
+        const unitPassed = unitSteps.every(i => done.includes(i));
+        btn.classList.toggle('ready', unitPassed);
+        btn.title = unitPassed ? 'Print your certificate for this unit!' :
+            `Pass every lesson in ${UNIT_NAMES[unitIdx]} to unlock (${unitSteps.filter(i => done.includes(i)).length}/${unitSteps.length} done)`;
     }
 
     function renderHomePanel() {
@@ -2472,6 +2621,268 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (!dailyGoalTimer) dailyGoalTimer = setInterval(tickDailyGoal, 1000);
 
+
+    // ============================================================
+    // ---- MINI-GAMES: Word Catcher & Word Rain ------------------
+    // ============================================================
+    const MINI_GAME_WORDS = [
+        'cat','dog','sun','run','red','big','hat','cup','box','fox',
+        'jump','fast','star','tree','frog','drum','ship','moon','bird','kite',
+        'apple','house','water','happy','tiger','piano','mouse','juice','bread','cloud',
+        'purple','rocket','garden','monkey','basket','orange','school','friend','little','banana',
+        'typing','jungle','castle','rainbow','elephant','computer','keyboard','adventure'
+    ];
+    const miniGame = { active: null, score: 0, best: 0, raf: null };
+
+    function miniGameSaveBest(kind, score) {
+        try {
+            const key = 'typing.minigame.best.' + kind;
+            const best = parseInt(localStorage.getItem(key) || '0', 10);
+            if (score > best) { localStorage.setItem(key, String(score)); miniGame.best = score; }
+        } catch (e) {}
+    }
+    function miniGameBest(kind) {
+        try { return parseInt(localStorage.getItem('typing.minigame.best.' + kind) || '0', 10); } catch (e) { return 0; }
+    }
+
+    function openMiniGame(kind) {
+        showHomeScreen();
+        gameContainerEl.classList.remove('home-hidden');
+        homeScreen.classList.add('home-hidden');
+        let overlay = document.getElementById('minigame-overlay');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'minigame-overlay';
+            overlay.innerHTML = `
+                <div id="minigame-hud">
+                    <span id="minigame-title"></span>
+                    <span id="minigame-score"></span>
+                    <button id="minigame-exit" title="Back to games"><i class="fas fa-xmark"></i></button>
+                </div>
+                <canvas id="minigame-canvas" width="900" height="520"></canvas>
+                <input id="minigame-input" autocomplete="off" spellcheck="false" />
+            `;
+            document.body.appendChild(overlay);
+            document.getElementById('minigame-exit').addEventListener('click', closeMiniGame);
+            const inp = document.getElementById('minigame-input');
+            inp.addEventListener('input', () => {
+                const v = inp.value.trim().toLowerCase();
+                if (!v) return;
+                if (miniGame.tryWord && miniGame.tryWord(v)) inp.value = '';
+            });
+        }
+        overlay.classList.remove('hidden');
+        inputFieldEl.blur();
+        if (kind === 'catcher') startCatcher();
+        else startWordRain();
+        setTimeout(() => { const inp = document.getElementById('minigame-input'); if (inp) inp.focus(); }, 60);
+    }
+
+    function closeMiniGame() {
+        const overlay = document.getElementById('minigame-overlay');
+        if (overlay) overlay.classList.add('hidden');
+        if (miniGame.raf) cancelAnimationFrame(miniGame.raf);
+        miniGame.raf = null;
+        miniGame.active = null;
+        miniGame.tryWord = null;
+        showHomeScreen();
+        // Re-open the games tab so the player stays in the games area.
+        const gamesBtn = document.querySelector('.home-nav button[data-tab="games"]');
+        if (gamesBtn) gamesBtn.click();
+    }
+
+    function miniCanvas() { return document.getElementById('minigame-canvas'); }
+
+    // ---------- Word Catcher: type the word on the falling block ----------
+    function startCatcher() {
+        const canvas = miniCanvas();
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width, H = canvas.height;
+        miniGame.active = 'catcher';
+        miniGame.score = 0;
+        let lives = 3, level = 1, words = [];
+        let catcherX = W / 2, lastTime = performance.now(), spawnTimer = 0;
+        let alive = true;
+
+        function spawnWord() {
+            const pool = MINI_GAME_WORDS.filter(w => w.length <= 4 + level);
+            const w = pool[Math.floor(Math.random() * pool.length)];
+            words.push({ text: w, x: 60 + Math.random() * (W - 120), y: -30, speed: 40 + level * 14 + Math.random() * 20 });
+        }
+
+        miniGame.tryWord = (typed) => {
+            // Target the lowest uncaught word matching what was typed.
+            let best = null;
+            for (const wd of words) {
+                if (wd.text.startsWith(typed) && (!best || wd.y > best.y)) best = wd;
+            }
+            if (best) {
+                if (best.text === typed) {
+                    words = words.filter(w => w !== best);
+                    miniGame.score++;
+                    if (miniGame.score % 8 === 0) level++;
+                    playKeySound('normal');
+                }
+                return true;
+            }
+            return false;
+        };
+
+        function draw(dt) {
+            ctx.clearRect(0, 0, W, H);
+            // sky gradient
+            const g = ctx.createLinearGradient(0, 0, 0, H);
+            g.addColorStop(0, '#1a2a4a'); g.addColorStop(1, '#2d4a2d');
+            ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+            // ground
+            ctx.fillStyle = '#3a5a2a'; ctx.fillRect(0, H - 20, W, 20);
+            // catcher (basket)
+            ctx.fillStyle = '#c8842a';
+            ctx.fillRect(catcherX - 45, H - 60, 90, 40);
+            ctx.fillStyle = '#a8641a';
+            ctx.fillRect(catcherX - 45, H - 60, 90, 8);
+            // words on blocks
+            ctx.textAlign = 'center';
+            for (const wd of words) {
+                const bw = wd.text.length * 14 + 18;
+                ctx.fillStyle = 'rgba(255,255,255,0.92)';
+                ctx.fillRect(wd.x - bw / 2, wd.y - 18, bw, 30);
+                ctx.fillStyle = '#222';
+                ctx.font = 'bold 20px monospace';
+                ctx.fillText(wd.text, wd.x, wd.y + 4);
+            }
+            // HUD
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 18px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('Score: ' + miniGame.score + '   Lives: ' + '❤'.repeat(lives) + '   Level: ' + level, 14, 28);
+        }
+
+        function loop(now) {
+            if (miniGame.active !== 'catcher') return;
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+            spawnTimer -= dt;
+            if (spawnTimer <= 0 && alive) { spawnWord(); spawnTimer = Math.max(0.7, 2.2 - level * 0.15); }
+            // move words
+            for (const wd of words) wd.y += wd.speed * dt;
+            // catcher follows the input (moves toward last typed char region: simple — center on mouse)
+            // miss detection
+            const missed = words.filter(wd => wd.y > H - 30);
+            if (missed.length) {
+                words = words.filter(wd => wd.y <= H - 30);
+                lives -= missed.length;
+                playErrorSound();
+                if (lives <= 0) { alive = false; endCatcher(); }
+            }
+            draw(dt);
+            if (alive && miniGame.active === 'catcher') miniGame.raf = requestAnimationFrame(loop);
+        }
+
+        function endCatcher() {
+            miniGameSaveBest('catcher', miniGame.score);
+            ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
+            ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+            ctx.font = 'bold 42px sans-serif';
+            ctx.fillText('GAME OVER', W / 2, H / 2 - 30);
+            ctx.font = '24px sans-serif';
+            ctx.fillText('Score: ' + miniGame.score + '  |  Best: ' + miniGameBest('catcher'), W / 2, H / 2 + 10);
+            ctx.fillText('Click Exit to play again', W / 2, H / 2 + 50);
+            document.getElementById('minigame-title').textContent = '🍎 Word Catcher';
+        }
+
+        // catcher moves with mouse
+        canvas.onmousemove = (e) => {
+            const r = canvas.getBoundingClientRect();
+            catcherX = (e.clientX - r.left) * (W / r.width);
+        };
+        document.getElementById('minigame-title').textContent = '🍎 Word Catcher — type the word on the falling block!';
+        spawnTimer = 0.5;
+        miniGame.raf = requestAnimationFrame(loop);
+    }
+
+    // ---------- Word Rain: type as many words as you can in 45s ----------
+    function startWordRain() {
+        const canvas = miniCanvas();
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width, H = canvas.height;
+        miniGame.active = 'rain';
+        miniGame.score = 0;
+        let timeLeft = 45;
+        let words = [];
+        let spawnTimer = 0;
+        let lastTime = performance.now();
+        let finished = false;
+
+        function spawnWord() {
+            const w = MINI_GAME_WORDS[Math.floor(Math.random() * MINI_GAME_WORDS.length)];
+            words.push({ text: w, x: 80 + Math.random() * (W - 160), y: -20, speed: 35 + Math.random() * 30 });
+        }
+
+        miniGame.tryWord = (typed) => {
+            // find lowest word matching
+            let best = null;
+            for (const wd of words) if (wd.text.startsWith(typed) && (!best || wd.y > best.y)) best = wd;
+            if (best && best.text === typed) {
+                words = words.filter(w => w !== best);
+                miniGame.score++;
+                playKeySound('normal');
+                return true;
+            }
+            return false;
+        };
+
+        function loop(now) {
+            if (miniGame.active !== 'rain') return;
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+            if (!finished) {
+                timeLeft -= dt;
+                if (timeLeft <= 0) { timeLeft = 0; finished = true; endRain(); }
+                spawnTimer -= dt;
+                if (spawnTimer <= 0) { spawnWord(); spawnTimer = 1.1 + Math.random() * 0.8; }
+                for (const wd of words) wd.y += wd.speed * dt;
+                words = words.filter(wd => wd.y < H + 30);
+            }
+            // draw
+            ctx.clearRect(0, 0, W, H);
+            const g = ctx.createLinearGradient(0, 0, 0, H);
+            g.addColorStop(0, '#0d1b3d'); g.addColorStop(1, '#1b3a5a');
+            ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+            ctx.textAlign = 'center';
+            for (const wd of words) {
+                const bw = wd.text.length * 13 + 16;
+                ctx.fillStyle = 'rgba(140,200,255,0.15)';
+                ctx.fillRect(wd.x - bw / 2, wd.y - 17, bw, 28);
+                ctx.fillStyle = '#cfe8ff';
+                ctx.font = 'bold 19px monospace';
+                ctx.fillText(wd.text, wd.x, wd.y + 3);
+            }
+            ctx.fillStyle = '#ffd54a';
+            ctx.font = 'bold 22px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('⏱ ' + Math.ceil(timeLeft) + 's', 14, 30);
+            ctx.textAlign = 'right';
+            ctx.fillText('Score: ' + miniGame.score, W - 14, 30);
+            if (!finished) miniGame.raf = requestAnimationFrame(loop);
+        }
+
+        function endRain() {
+            miniGameSaveBest('rain', miniGame.score);
+            ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
+            ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+            ctx.font = 'bold 42px sans-serif';
+            ctx.fillText("TIME'S UP!", W / 2, H / 2 - 30);
+            ctx.font = '24px sans-serif';
+            ctx.fillText('Words typed: ' + miniGame.score + '  |  Best: ' + miniGameBest('rain'), W / 2, H / 2 + 10);
+            document.getElementById('minigame-title').textContent = '🌧 Word Rain';
+        }
+
+        document.getElementById('minigame-title').textContent = '🌧 Word Rain — type the words before they fall!';
+        spawnTimer = 0.3;
+        miniGame.raf = requestAnimationFrame(loop);
+    }
+
     // Nav tabs (cosmetic except Games/Themes which do something real).
     document.querySelectorAll('.home-nav button').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -2479,12 +2890,35 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.classList.add('active');
             const tab = btn.dataset.tab;
             const gamesBox = document.getElementById('home-games');
-            if (tab === 'games' || tab === 'tests' || tab === 'progress' || tab === 'pets' || tab === 'themes') {
-                // Show the games strip for games; other tabs keep lessons panel.
-                gamesBox.classList.toggle('home-hidden', tab !== 'games');
+            const progBox = document.getElementById('home-progress-page');
+            const themesBox = document.getElementById('home-themes-page');
+            const panelBox = document.querySelector('.home-panel');
+            if (tab === 'progress' && progBox) {
+                // Show the dedicated progress page.
+                gamesBox.classList.add('home-hidden');
+                if (panelBox) panelBox.classList.add('home-hidden');
+                renderProgressPage();
+                progBox.classList.remove('home-hidden');
+                return;
+            }
+            if (tab === 'themes' && themesBox) {
+                // Show the dedicated themes page.
+                gamesBox.classList.add('home-hidden');
+                if (progBox) progBox.classList.add('home-hidden');
+                if (panelBox) panelBox.classList.add('home-hidden');
+                renderThemesPage();
+                themesBox.classList.remove('home-hidden');
+                return;
+            }
+            if (progBox) progBox.classList.add('home-hidden');
+            if (themesBox) themesBox.classList.add('home-hidden');
+            if (panelBox) panelBox.classList.remove('home-hidden');
+            if (tab === 'games' || tab === 'tests' || tab === 'pets' || tab === 'themes') {
                 if (tab === 'games' && !gamesBox.dataset.filled) {
                     gamesBox.dataset.filled = '1';
                     gamesBox.innerHTML = `
+                        <div class="home-game-card" data-game="catcher"><span class="gg">🍎</span>Word Catcher</div>
+                        <div class="home-game-card" data-game="rain"><span class="gg">🌧</span>Word Rain</div>
                         <div class="home-game-card" data-game="pit"><span class="gg">🌋</span>Pit Run</div>
                         <div class="home-game-card" data-game="race"><span class="gg">🐆</span>Cheetah Race</div>
                         <div class="home-game-card" data-game="daily"><span class="gg">🌟</span>Daily Challenge</div>
@@ -2494,6 +2928,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             showHomeScreen();
                             const g = gc.dataset.game;
                             if (g === 'pit') { document.getElementById('pit-modal').classList.remove('hidden'); }
+                            else if (g === 'catcher') { openMiniGame('catcher'); }
+                            else if (g === 'rain') { openMiniGame('rain'); }
                             else if (g === 'daily') { document.getElementById('daily-btn').click(); }
                             else if (g === 'custom') { document.getElementById('custom-modal').classList.remove('hidden'); }
                             else if (g === 'race') { loadLesson(0); }
@@ -2503,6 +2939,231 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (tab === 'games') gamesBox.classList.remove('home-hidden');
         });
+    });
+
+    // ---------- Progress tab: full on-page progress view ----------
+    function renderProgressPage() {
+        const box = document.getElementById('home-progress-page');
+        if (!box) return;
+        const p = homeStats();
+        const learned = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const per = p.per_lesson || {};
+        const xp = homeTotalXp();
+        const lvl = treeLevelFor(xp);
+        const passedMissions = lessons.map((L, i) => !!(per[String(i)] && per[String(i)].passed));
+        const gamesBest = (() => { try { return JSON.parse(localStorage.getItem('typing.games.best') || '{}'); } catch (e) { return {}; } })();
+        const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+        const total = passedMissions.filter(Boolean).length + learned.length;
+        const overallPct = Math.min(100, Math.round(total / (lessons.length + CURRICULUM.length) * 100));
+
+        const missionRows = lessons.map((L, i) => {
+            const e = per[String(i)] || {};
+            return `<tr class="${e.passed ? 'ok' : ''}">
+                <td>${i + 1}</td><td class="ttl">${esc(L.title.replace(/^Mission \d+: /, ''))}</td>
+                <td>${L.targetWpm} / ${L.targetAcc}%</td>
+                <td>${e.best_wpm || '—'}</td><td>${e.best_accuracy ? e.best_accuracy + '%' : '—'}</td>
+                <td>${e.attempts || 0}</td>
+                <td>${e.passed ? '<span class="rp-pass">✓ Passed</span>' : '<span class="rp-fail">Not yet</span>'}</td></tr>`;
+        }).join('');
+
+        const learnRows = CURRICULUM.map((c, i) => {
+            const done = learned.includes(i);
+            return `<tr class="${done ? 'ok' : ''}"><td>Step ${i + 1}</td><td class="ttl">${esc(c.title || c.name || ('Step ' + (i + 1)))}</td>
+                <td>${done ? '<span class="rp-pass">✓ Done</span>' : '<span class="rp-fail">Pending</span>'}</td></tr>`;
+        }).join('');
+
+        const gameRows = Object.entries(gamesBest).map(([k, v]) =>
+            `<tr><td class="ttl">${esc(k)}</td><td>${v}</td></tr>`).join('') ||
+            '<tr><td class="ttl" colspan="2">No game scores yet</td></tr>';
+
+        box.innerHTML = `
+        <div class="prog-hero">
+            <div class="prog-hero-left">
+                <div class="prog-avatar">🌳</div>
+                <div>
+                    <div class="prog-title">My Progress</div>
+                    <div class="prog-sub">Level ${lvl + 1} — ${esc(TREE_LEVELS[lvl])} · ${xp} XP</div>
+                </div>
+            </div>
+            <div class="prog-hero-right">
+                <button class="prog-btn" id="prog-report-btn"><i class="fas fa-chart-pie"></i> Full Report</button>
+                <button class="prog-btn" id="prog-print-btn"><i class="fas fa-print"></i> Print</button>
+            </div>
+        </div>
+        <div class="prog-cards">
+            <div class="prog-card"><div class="prog-num">${overallPct}%</div><div class="prog-label">Course complete</div></div>
+            <div class="prog-card"><div class="prog-num">${passedMissions.filter(Boolean).length}/${lessons.length}</div><div class="prog-label">Missions passed</div></div>
+            <div class="prog-card"><div class="prog-num">${learned.length}/${CURRICULUM.length}</div><div class="prog-label">Learn steps</div></div>
+            <div class="prog-card"><div class="prog-num">${p.best_wpm || 0}</div><div class="prog-label">Best WPM</div></div>
+            <div class="prog-card"><div class="prog-num">${p.best_accuracy || 100}%</div><div class="prog-label">Best accuracy</div></div>
+            <div class="prog-card"><div class="prog-num">${p.streak_days || 0}</div><div class="prog-label">Day streak</div></div>
+            <div class="prog-card"><div class="prog-num">${formatDuration(p.total_practice_seconds || 0)}</div><div class="prog-label">Practice time</div></div>
+            <div class="prog-card"><div class="prog-num">${xp}</div><div class="prog-label">Total XP</div></div>
+        </div>
+        <div class="prog-bigbar"><div class="prog-bigfill" style="width:${overallPct}%"></div><div class="prog-bigtxt">${overallPct}% of the whole course</div></div>
+        <h3 class="prog-h">🎯 Missions</h3>
+        <table class="rp-table"><thead><tr><th>#</th><th>Mission</th><th>Target</th><th>Best WPM</th><th>Best Acc</th><th>Attempts</th><th>Status</th></tr></thead>
+        <tbody>${missionRows}</table>
+        <h3 class="prog-h">🎓 Learn to Type steps</h3>
+        <table class="rp-table"><thead><tr><th>Step</th><th>Title</th><th>Status</th></tr></thead>
+        <tbody>${learnRows}</tbody></table>
+        <h3 class="prog-h">🎮 Best game scores</h3>
+        <table class="rp-table"><thead><tr><th>Game</th><th>Best</th></tr></thead>
+        <tbody>${gameRows}</tbody></table>`;
+
+        const rep = document.getElementById('prog-report-btn');
+        if (rep) rep.addEventListener('click', openProgressReport);
+        const prn = document.getElementById('prog-print-btn');
+        if (prn) prn.addEventListener('click', openProgressReport);
+    }
+
+    // ---------- Themes tab: full on-page theme picker ----------
+    function renderThemesPage() {
+        const box = document.getElementById('home-themes-page');
+        if (!box) return;
+        const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+        const cards = Object.entries(THEMES).map(([id, t]) => {
+            const active = id === currentThemeName;
+            const hasPhoto = !!t['--bg-photo'];
+            const bg = hasPhoto
+                ? `background-image:url('${t['--bg-photo']}');background-size:cover;background-position:center;`
+                : (t['--bg-image']
+                    ? `background:${t['--bg-image']};`
+                    : `background:${t['--bg-color']};`);
+            const fg = t['--text-color'] || '#fff';
+            const preview = `<div class="tp-preview" style="${bg}">
+                <span style="color:${t['--main-color'] || fg}">The</span>
+                <span style="color:${t['--correct-color'] || fg}">quick</span>
+                <span style="color:${t['--error-color'] || fg}">fox</span>
+                <span style="color:${fg}">jumps</span>
+            </div>`;
+            return `<div class="tp-card${active ? ' active' : ''}" data-theme="${esc(id)}">
+                ${preview}
+                <div class="tp-name">${t.emoji ? t.emoji + ' ' : ''}${esc(t.label || id)}</div>
+                <div class="tp-status">${active ? '✓ In use' : 'Click to apply'}</div>
+            </div>`;
+        }).join('');
+
+        const hasPhoto = !!(localStorage.getItem('typing.theme.photo.url') || '');
+        box.innerHTML = `
+        <div class="prog-hero">
+            <div class="prog-hero-left">
+                <div class="prog-avatar">🎨</div>
+                <div>
+                    <div class="prog-title">Themes</div>
+                    <div class="prog-sub">Pick a look for your typing world — changes apply instantly and are remembered</div>
+                </div>
+            </div>
+            <div class="prog-hero-right">
+                <button class="prog-btn" id="tp-reset-btn"><i class="fas fa-undo"></i> Reset to Midnight</button>
+            </div>
+        </div>
+        <div class="tp-grid">${cards}</div>
+        <div class="tp-upload-box">
+            <h3 class="prog-h">📤 Add your own</h3>
+            <p class="tp-upload-hint">Upload a theme file (.json with color codes) or a photo to use as your background. Custom themes are saved and appear above automatically.</p>
+            <div class="tp-upload-row">
+                <label class="tp-file-btn"><i class="fas fa-upload"></i> Upload theme (.json)
+                    <input type="file" id="tp-file-json" accept=".json,application/json" style="display:none">
+                </label>
+                <label class="tp-file-btn"><i class="fas fa-image"></i> Upload photo background
+                    <input type="file" id="tp-file-photo" accept="image/*,.jpg,.jpeg,.png,.gif,.webp" style="display:none">
+                </label>
+                <button class="prog-btn" id="tp-photo-clear" ${hasPhoto ? '' : 'style="display:none"'}><i class="fas fa-trash"></i> Remove photo background</button>
+            </div>
+            <div id="tp-upload-status" class="tp-upload-status"></div>
+        </div>`;
+
+        // Card clicks -> apply theme.
+        box.querySelectorAll('.tp-card').forEach(card => {
+            card.addEventListener('click', () => {
+                applyTheme(card.dataset.theme);
+                renderThemesPage();
+                if (typeof showToast === 'function') {
+                    const t = THEMES[card.dataset.theme];
+                    showToast(`Theme: ${(t && (t.emoji || '') + ' ' + (t.label || card.dataset.theme)) || card.dataset.theme} applied!`, 'success');
+                }
+            });
+        });
+
+        // Reset button.
+        const reset = document.getElementById('tp-reset-btn');
+        if (reset) reset.addEventListener('click', () => {
+            applyTheme('dark');
+            renderThemesPage();
+            if (typeof showToast === 'function') showToast('Theme reset to Midnight 🌙', 'success');
+        });
+
+        const status = document.getElementById('tp-upload-status');
+        const setStatus = (msg, ok) => { if (status) { status.textContent = msg; status.style.color = ok ? '#7CFC00' : '#ff8080'; } };
+
+        // JSON theme upload.
+        const jsonInput = document.getElementById('tp-file-json');
+        if (jsonInput) jsonInput.addEventListener('change', async () => {
+            const file = jsonInput.files && jsonInput.files[0];
+            if (!file) return;
+            setStatus('Uploading theme…', true);
+            try {
+                const fd = new FormData();
+                fd.append('file', file);
+                const res = await fetch(API_BASE + '/api/themes/upload', { method: 'POST', body: fd });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                await loadFileThemes();
+                setStatus('✅ Theme added!', true);
+                applyTheme(data.name);
+                renderThemesPage();
+            } catch (err) {
+                setStatus('❌ ' + (err.message || 'Upload failed'), false);
+            } finally {
+                jsonInput.value = '';
+            }
+        });
+
+        // Photo background upload.
+        const photoInput = document.getElementById('tp-file-photo');
+        if (photoInput) photoInput.addEventListener('change', async () => {
+            const file = photoInput.files && photoInput.files[0];
+            if (!file) return;
+            setStatus('Uploading photo…', true);
+            try {
+                const fd = new FormData();
+                fd.append('file', file);
+                const res = await fetch(API_BASE + '/api/themes/photo', { method: 'POST', body: fd });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                setStatus('✅ Photo background applied!', true);
+                setPhotoTheme('photo-' + Date.now(), data.url);
+                renderThemesPage();
+            } catch (err) {
+                setStatus('❌ ' + (err.message || 'Upload failed'), false);
+            } finally {
+                photoInput.value = '';
+            }
+        });
+
+        // Remove photo background.
+        const clearBtn = document.getElementById('tp-photo-clear');
+        if (clearBtn) clearBtn.addEventListener('click', () => {
+            if (typeof clearPhotoTheme === 'function') { clearPhotoTheme(); }
+            setStatus('Photo background removed.', true);
+            renderThemesPage();
+        });
+    }
+
+    // Certificate button on home.
+    const homeCertBtn = document.getElementById('home-cert-btn');
+    if (homeCertBtn) homeCertBtn.addEventListener('click', printUnitCertificate);
+    const homeReportBtn = document.getElementById('home-report-btn');
+    if (homeReportBtn) homeReportBtn.addEventListener('click', openProgressReport);
+    const reportClose = document.getElementById('report-close-btn');
+    if (reportClose) reportClose.addEventListener('click', () => document.getElementById('report-modal').classList.add('hidden'));
+    const reportPrint = document.getElementById('report-print-btn');
+    if (reportPrint) reportPrint.addEventListener('click', () => window.print());
+    document.addEventListener('keydown', e => {
+        const m = document.getElementById('report-modal');
+        if (e.key === 'Escape' && m && !m.classList.contains('hidden')) m.classList.add('hidden');
     });
 
     // Theme button on home opens the theme picker.

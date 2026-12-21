@@ -1016,3 +1016,65 @@ body::before {
     z-index: 0;
 }
 .container { position: relative; z-index: 1; }
+
+/* ---- Mini-game overlay (Word Catcher / Word Rain) ---- */
+#minigame-overlay {
+    position: fixed; inset: 0; z-index: 400;
+    background: #10141c;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px;
+}
+#minigame-overlay.hidden { display: none; }
+#minigame-hud {
+    width: 900px; max-width: 95vw;
+    display: flex; align-items: center; justify-content: space-between;
+    color: #fff; font-weight: 700; font-size: 18px;
+}
+#minigame-hud #minigame-title { flex: 1; }
+#minigame-hud #minigame-exit {
+    border: none; background: #e05656; color: #fff;
+    border-radius: 8px; padding: 6px 14px; font-size: 16px;
+    cursor: pointer; font-weight: 700;
+}
+#minigame-hud #minigame-exit:hover { background: #c94444; }
+#minigame-canvas {
+    border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    max-width: 95vw; height: auto;
+}
+#minigame-input {
+    position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+    width: 420px; max-width: 90vw;
+    background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.3);
+    color: #fff; font-size: 20px; font-family: inherit;
+    border-radius: 10px; padding: 10px 16px; text-align: center;
+    outline: none; caret-color: transparent;
+}
+#minigame-input:focus { border-color: #5cc8ff; background: rgba(255,255,255,0.15); }
+
+/* ============ Progress report ============ */
+.report-content { max-width: 780px; width: 92vw; max-height: 86vh; overflow: auto; text-align: left; padding: 1.5rem 2rem; }
+.report-actions { display: flex; gap: 8px; }
+.report-actions button { background: var(--main-color); color: #21252b; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+.report-actions button.secondary { background: transparent; border: 1px solid var(--panel-hover-color); color: inherit; }
+.report-head { text-align: left; }
+.report-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.report-head h2 { margin: 0; font-size: 1.25rem; }
+#report-body h3 { margin: 18px 0 6px; font-size: 1rem; border-bottom: 1px solid var(--panel-hover-color, #444); padding-bottom: 4px; }
+.rp-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.rp-card { border: 1px solid var(--panel-hover-color, #333); border-radius: 10px; padding: 10px; text-align: center; font-size: 0.8rem; opacity: 0.85; }
+.rp-num { font-size: 1.3rem; font-weight: 700; }
+.rp-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.rp-table th, .rp-table td { border-bottom: 1px solid var(--panel-hover-color, #333); padding: 5px 8px; text-align: left; }
+.rp-table .ttl { font-weight: 600; }
+.rp-table tr.ok td { background: rgba(60, 180, 90, 0.08); }
+.rp-pass { color: #3cb45a; font-weight: 700; }
+.rp-fail { color: #c0564f; }
+
+@media print {
+    body * { visibility: hidden; }
+    #report-modal, #report-modal * { visibility: visible; }
+    #report-modal { position: absolute; inset: 0; overflow: visible; background: #fff; }
+    .report-content { max-height: none; max-width: none; width: 100%; box-shadow: none; border: none; }
+    .report-head button { display: none !important; }
+}
