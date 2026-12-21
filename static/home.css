@@ -1,0 +1,208 @@
+/* ================== Home screen (typing.com style) ================== */
+.home-hidden { display: none !important; }
+
+.home-page {
+    width: 100%;
+    flex: 1 0 100%;
+    align-self: stretch;
+    max-width: 1500px;
+    margin: 0 auto;
+    background: #fff;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.35);
+    color: #2f3437;
+    display: flex;
+    flex-direction: column;
+    min-height: 88vh;
+}
+
+/* --- Top blue bar --- */
+.home-topbar {
+    background: #29a3dd;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 10px 24px;
+    position: relative;
+}
+.home-logo {
+    font-weight: 800;
+    font-size: 1.7rem;
+    letter-spacing: -0.5px;
+    cursor: pointer;
+    user-select: none;
+}
+.home-logo span { font-weight: 400; opacity: 0.9; }
+.home-nav { display: flex; gap: 4px; flex: 1; justify-content: center; }
+.home-nav button {
+    background: none;
+    border: none;
+    color: #fff;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 0.98rem;
+    padding: 8px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.home-nav button:hover { background: rgba(255,255,255,0.15); }
+.home-nav button.active { background: rgba(255,255,255,0.22); box-shadow: inset 0 -3px 0 #ffd54a; }
+.home-user { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.home-user .home-username { cursor: pointer; padding: 6px 12px; border-radius: 8px; }
+.home-user .home-username:hover { background: rgba(255,255,255,0.15); }
+.home-theme-toggle {
+    background: rgba(255,255,255,0.18);
+    border: none; color: #fff; cursor: pointer;
+    width: 36px; height: 36px; border-radius: 50%;
+    font-size: 1rem;
+}
+
+/* --- Header: avatar + progress + stats + daily goal --- */
+.home-header {
+    background: linear-gradient(180deg, #29a3dd 0%, #29a3dd 34%, #f2f4f6 34%, #f2f4f6 100%);
+    padding: 18px 28px 14px;
+    display: flex;
+    align-items: flex-end;
+    gap: 22px;
+    flex-wrap: wrap;
+}
+.home-avatar {
+    width: 110px; height: 110px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 30%, #b7e28a 0%, #6faf4e 70%);
+    border: 4px solid #fff;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.25);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 3rem;
+    margin-top: -34px;
+    flex-shrink: 0;
+}
+.home-progress-wrap { flex: 1; min-width: 240px; padding-bottom: 8px; }
+.home-tree-label { font-weight: 700; font-size: 0.95rem; color: #2f3437; margin-bottom: 5px; }
+.home-progress-bar {
+    background: #fff; border: 1px solid #cfd6dd; border-radius: 6px;
+    height: 26px; overflow: hidden; position: relative;
+}
+.home-progress-fill {
+    background: linear-gradient(180deg, #4fb3e8, #29a3dd);
+    height: 100%; width: 0%; transition: width 0.5s ease;
+}
+.home-progress-text {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 0.8rem; font-weight: 700; color: #2f3437;
+}
+.home-stats { display: flex; gap: 22px; padding-bottom: 6px; }
+.home-stat { display: flex; align-items: center; gap: 10px; }
+.home-stat i { font-size: 1.6rem; }
+.home-stat .hs-val { font-weight: 800; font-size: 1.25rem; line-height: 1.1; }
+.home-stat .hs-label { font-size: 0.72rem; color: #6b7480; }
+.home-dailygoal {
+    background: #fff; border-radius: 50%;
+    width: 110px; height: 110px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.18);
+    border: 3px solid #f5b942;
+    flex-shrink: 0;
+}
+.home-dailygoal .dg-label { font-size: 0.6rem; font-weight: 700; color: #f5b942; letter-spacing: 0.5px; }
+.home-dailygoal .dg-time { font-size: 1.5rem; font-weight: 800; color: #2f3437; }
+.home-dailygoal .dg-target { font-size: 0.65rem; color: #8a929c; }
+.home-streak { color: #e2574c; font-weight: 700; font-size: 0.85rem; width: 100%; text-align: right; padding-right: 6px; }
+
+/* --- Body: sidebar + content --- */
+.home-body { display: flex; gap: 0; background: #f2f4f6; flex: 1; }
+.home-sidebar {
+    width: 300px; flex-shrink: 0; padding: 22px 0 22px 22px;
+}
+.home-sidebar h3 { margin: 18px 12px 8px; font-size: 0.95rem; color: #4a5158; }
+.home-sidebar h3:first-child { margin-top: 0; }
+.home-lesson-item {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #fff; border-radius: 10px; margin: 8px 12px 8px 0;
+    padding: 14px 16px; font-weight: 700; font-size: 0.95rem;
+    cursor: pointer; border: 2px solid transparent; color: #2f3437;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+.home-lesson-item:hover { border-color: #9fd4ef; }
+.home-lesson-item.active { background: #29a3dd; color: #fff; }
+.home-lesson-item .play-chip {
+    background: #f5b942; color: #fff; border-radius: 6px;
+    width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
+    font-size: 0.7rem; flex-shrink: 0;
+}
+.home-lesson-item.active .play-chip { background: #f5b942; }
+.home-lesson-item.locked { opacity: 0.55; cursor: not-allowed; }
+.home-lesson-item.locked .play-chip { background: #b9c0c8; }
+.home-sub { font-weight: 400; font-size: 0.72rem; color: #8a929c; display: block; margin-top: 2px; }
+.home-lesson-item.active .home-sub { color: rgba(255,255,255,0.85); }
+
+.home-content { flex: 1; padding: 22px 26px 30px 4px; min-width: 0; }
+.home-panel {
+    background: #29a3dd;
+    border-radius: 14px;
+    color: #fff;
+    padding: 18px 22px 22px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.15);
+}
+.home-panel-top { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.home-panel-progress {
+    flex: 1; background: #fff; border-radius: 8px; height: 26px; position: relative; overflow: hidden;
+}
+.home-panel-progress .fill { background: #e8f4fb; height: 100%; width: 0%; transition: width 0.4s ease; }
+.home-panel-progress .txt {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #2f3437; font-weight: 700; font-size: 0.85rem;
+}
+.home-panel-cert {
+    background: #b9cdd8; color: #fff; border: none; border-radius: 8px;
+    padding: 10px 16px; font-weight: 700; font-family: var(--font-body); cursor: not-allowed;
+}
+.home-panel-cert.ready { background: #f5b942; cursor: pointer; }
+.home-panel-title { font-size: 1.5rem; font-weight: 700; margin: 6px 0 16px; }
+
+.home-lesson-card {
+    background: #7cc47f;
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin-bottom: 14px;
+    display: flex; align-items: center; gap: 16px;
+    color: #fff;
+    flex-wrap: wrap;
+}
+.home-lesson-num {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 2px solid #fff; display: flex; align-items: center; justify-content: center;
+    font-weight: 700; flex-shrink: 0;
+}
+.home-lesson-main { flex: 1; min-width: 200px; }
+.home-lesson-name { font-size: 1.2rem; font-weight: 700; }
+.home-lesson-meta { font-size: 0.82rem; opacity: 0.95; margin-top: 6px; display: flex; gap: 18px; flex-wrap: wrap; }
+.home-lesson-segs { display: flex; gap: 4px; margin-top: 8px; }
+.home-lesson-segs span { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.35); }
+.home-lesson-segs span.done { background: #fff; }
+.home-restart-btn {
+    background: #fff; color: #4a9e4f; border: none; border-radius: 8px;
+    padding: 10px 18px; font-weight: 700; font-family: var(--font-body); cursor: pointer;
+    display: flex; align-items: center; gap: 8px; font-size: 0.95rem;
+}
+.home-restart-btn:hover { background: #f0f7f0; }
+
+/* Games tab strip */
+.home-games { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.home-game-card {
+    background: #fff; border-radius: 10px; padding: 16px 20px; flex: 1; min-width: 150px;
+    text-align: center; cursor: pointer; border: 2px solid transparent; color: #2f3437;
+    font-weight: 700;
+}
+.home-game-card:hover { border-color: #29a3dd; }
+.home-game-card .gg { font-size: 1.8rem; display: block; margin-bottom: 6px; }
+
+@media (max-width: 900px) {
+    .home-body { flex-direction: column; }
+    .home-sidebar { width: 100%; padding: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .home-sidebar h3 { width: 100%; margin: 8px 0 0; }
+    .home-lesson-item { margin: 0; flex: 1 1 45%; }
+    .home-stats { flex-wrap: wrap; gap: 10px; }
+}

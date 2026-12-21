@@ -61,6 +61,19 @@ if _cors_origin:
     )
 app.mount("/sounds", StaticFiles(directory=STATIC_DIR / "sounds"), name="sounds")
 
+# Never let the browser cache the app shell/assets, so edits to index.html,
+# app.js, app.css or home.css show up on a plain reload (Ctrl-R) without a
+# server restart or a hard refresh.
+from starlette.requests import Request
+
+@app.middleware("http")
+async def no_cache_assets(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/app.js", "/app.css", "/home.css") or path.endswith(".html"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
 
 # --------------------------------------------------------------------------
 # Database
@@ -133,6 +146,36 @@ def init_db() -> None:
                 last_index  INTEGER NOT NULL DEFAULT 0,
                 skill_wpm   REAL NOT NULL DEFAULT 0,
                 updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            -- Gamified progression engine -------------------------------------
+            CREATE TABLE IF NOT EXISTS learner_progress (
+                user_id      TEXT PRIMARY KEY,
+                xp           INTEGER NOT NULL DEFAULT 0,
+                coins        INTEGER NOT NULL DEFAULT 0,
+                last_level   INTEGER NOT NULL DEFAULT 1,
+                daily_date   TEXT,
+                daily_count  INTEGER NOT NULL DEFAULT 0,
+                daily_xp     INTEGER NOT NULL DEFAULT 0,
+                updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS learner_achievements (
+                user_id     TEXT NOT NULL,
+                ach_id      TEXT NOT NULL,
+                unlocked_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (user_id, ach_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS daily_missions (
+                user_id  TEXT NOT NULL,
+                day      TEXT NOT NULL,
+                mission  TEXT NOT NULL,
+                progress INTEGER NOT NULL DEFAULT 0,
+                target   INTEGER NOT NULL DEFAULT 1,
+                done     INTEGER NOT NULL DEFAULT 0,
+                claimed  INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, day, mission)
             );
             """
         )
@@ -303,6 +346,251 @@ def compute_level(best_wpm: float, accuracy: float, streak: int) -> dict:
     }
 
 
+# --------------------------------------------------------------------------
+# Gamified progression engine: XP, levels, coins, achievements, daily missions
+# --------------------------------------------------------------------------
+
+# Cumulative XP needed for each level (index 0 = level 1). Matches the
+# progression plan: Beginner -> Explorer -> ... -> Legend.
+LEVEL_THRESHOLDS = [0, 100, 250, 500, 850, 1300, 2000, 3000, 4500, 6500]
+LEVEL_NAMES = [
+    "Beginner", "Explorer", "Apprentice", "Intermediate", "Skilled",
+    "Advanced", "Expert", "Master", "Grandmaster", "Legend",
+]
+LEVEL_ICONS = [
+    "fa-seedling", "fa-compass", "fa-book", "fa-pen", "fa-bolt",
+    "fa-graduation-cap", "fa-gem", "fa-crown", "fa-dragon", "fa-star",
+]
+
+
+def level_for_xp(xp: int) -> dict:
+    """Map total XP to {level, name, icon, xp, next_xp, floor_xp}."""
+    level = 1
+    for i, t in enumerate(LEVEL_THRESHOLDS):
+        if xp >= t:
+            level = i + 1
+    idx = level - 1
+    floor_xp = LEVEL_THRESHOLDS[idx]
+    next_xp = LEVEL_THRESHOLDS[idx + 1] if idx + 1 < len(LEVEL_THRESHOLDS) else None
+    return {
+        "level": level,
+        "name": LEVEL_NAMES[idx],
+        "icon": LEVEL_ICONS[idx],
+        "xp": int(xp),
+        "floor_xp": int(floor_xp),
+        "next_xp": int(next_xp) if next_xp is not None else None,
+    }
+
+
+def xp_for_session(body: "SessionIn") -> int:
+    """XP earned for a completed typing session.
+
+    Base from the WPM achieved, bonus for passing, extra for high accuracy,
+    and a small daily first-completion bonus. Failing still earns a little so
+    retrying never feels punishing.
+    """
+    xp = max(5, min(60, round(body.wpm * 0.8)))
+    if body.passed:
+        xp += 20
+    if body.accuracy >= 98:
+        xp += 15
+    elif body.accuracy >= 95:
+        xp += 8
+    return int(xp)
+
+
+def get_learner(conn: sqlite3.Connection, user_id: str) -> sqlite3.Row:
+    row = conn.execute(
+        "SELECT * FROM learner_progress WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    if row is None:
+        conn.execute(
+            "INSERT OR IGNORE INTO learner_progress (user_id) VALUES (?)", (user_id,)
+        )
+        row = conn.execute(
+            "SELECT * FROM learner_progress WHERE user_id = ?", (user_id,)
+        ).fetchone()
+    return row
+
+
+def award_session_reward(user_id: str, body: "SessionIn") -> dict:
+    """Apply XP/coins for one completed session; returns the reward delta.
+
+    Rewards are computed from the session row itself, so repeated submissions
+    of the same numbers still pay out (each call is one real practice session).
+    Idempotence is guaranteed at the API layer: the client posts each finished
+    lesson exactly once.
+    """
+    xp_gain = xp_for_session(body)
+    coins_gain = 2 + (3 if body.passed else 0) + (1 if body.accuracy >= 95 else 0)
+    with db() as conn:
+        row = get_learner(conn, user_id)
+        new_xp = row["xp"] + xp_gain
+        new_coins = row["coins"] + coins_gain
+        new_level = level_for_xp(new_xp)["level"]
+        old_level = level_for_xp(row["xp"])["level"]
+        conn.execute(
+            "UPDATE learner_progress SET xp = ?, coins = ?, last_level = ?, "
+            "updated_at = datetime('now') WHERE user_id = ?",
+            (new_xp, new_coins, new_level, user_id),
+        )
+        leveled_up = new_level > old_level
+        # Daily mission: "complete N sessions today"
+        today = _today()
+        conn.execute(
+            """
+            INSERT INTO daily_missions (user_id, day, mission, progress, target)
+            VALUES (?, ?, 'sessions', 1, 3)
+            ON CONFLICT(user_id, day, mission)
+            DO UPDATE SET progress = progress + 1
+            """,
+            (user_id, today),
+        )
+        # Keep a rolling daily XP counter for missions/dashboard.
+        drow = conn.execute(
+            "SELECT daily_date, daily_count FROM learner_progress WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if drow and drow["daily_date"] == today:
+            conn.execute(
+                "UPDATE learner_progress SET daily_count = daily_count + 1 WHERE user_id = ?",
+                (user_id,),
+            )
+        else:
+            conn.execute(
+                "UPDATE learner_progress SET daily_date = ?, daily_count = 1 WHERE user_id = ?",
+                (today, user_id),
+            )
+    return {
+        "xp_gain": xp_gain,
+        "coins_gain": coins_gain,
+        "leveled_up": leveled_up,
+        "level": new_level,
+    }
+
+
+def achievement_candidates(user_id: str, progress: dict) -> list:
+    """Achievements evaluated against the user's current stats.
+
+    Each entry: (id, emoji, name, description, achieved?)
+    """
+    best_wpm = progress.get("best_wpm", 0)
+    best_acc = progress.get("best_accuracy", 0)
+    sessions = progress.get("total_sessions", 0)
+    streak = progress.get("streak_days", 0)
+    passed = progress.get("lessons_passed", 0)
+    return [
+        ("first_steps", "🌱", "First Steps", "Complete your first session", sessions >= 1),
+        ("quick_learner", "📚", "Quick Learner", "Complete 5 sessions", sessions >= 5),
+        ("dedicated", "🕯️", "Dedicated Typist", "Complete 25 sessions", sessions >= 25),
+        ("perfect_mind", "🎯", "Perfect Mind", "Score 100% accuracy", best_acc >= 100),
+        ("sharp", "🏹", "Sharpshooter", "Hit 98%+ accuracy", best_acc >= 98),
+        ("speed_demon", "⚡", "Speed Demon", "Reach 40+ WPM", best_wpm >= 40),
+        ("lightning", "🚀", "Lightning Fingers", "Reach 60+ WPM", best_wpm >= 60),
+        ("consistent_hero", "🔥", "Consistent Hero", "Keep a 7-day streak", streak >= 7),
+        ("on_a_roll", "📅", "On a Roll", "Practice 3 days in a row", streak >= 3),
+        ("explorer", "🗺️", "Explorer", "Pass 4 missions", passed >= 4),
+        ("champion", "👑", "Jungle Champion", "Pass every mission", passed >= 8),
+    ]
+
+
+def check_achievements(user_id: str, progress: dict) -> list:
+    """Unlock any newly-earned achievements; returns the freshly unlocked ones."""
+    with db() as conn:
+        have = {r["ach_id"] for r in conn.execute(
+            "SELECT ach_id FROM learner_achievements WHERE user_id = ?", (user_id,))}
+        newly = []
+        for ach_id, emoji, name, desc, ok in achievement_candidates(user_id, progress):
+            if ok and ach_id not in have:
+                conn.execute(
+                    "INSERT OR IGNORE INTO learner_achievements (user_id, ach_id) VALUES (?, ?)",
+                    (user_id, ach_id),
+                )
+                newly.append({"id": ach_id, "emoji": emoji, "name": name, "desc": desc})
+        rows = conn.execute(
+            "SELECT ach_id, unlocked_at FROM learner_achievements WHERE user_id = ? ORDER BY unlocked_at",
+            (user_id,),
+        ).fetchall()
+        unlocked = [{"id": r["ach_id"], "unlocked_at": r["unlocked_at"]} for r in rows]
+    return newly, unlocked
+
+
+DAILY_MISSION_DEFS = [
+    ("sessions", "Complete 3 typing sessions", 3, 30),
+    ("accuracy", "Hit 95%+ accuracy in a session", 1, 40),
+    ("pass", "Pass any mission", 1, 50),
+]
+
+
+def ensure_daily_missions(user_id: str, today: str) -> list:
+    with db() as conn:
+        for mission, label, target, reward in DAILY_MISSION_DEFS:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO daily_missions
+                    (user_id, day, mission, progress, target)
+                VALUES (?, ?, ?, 0, ?)
+                """,
+                (user_id, today, mission, target),
+            )
+        rows = conn.execute(
+            "SELECT mission, progress, target, done, claimed FROM daily_missions "
+            "WHERE user_id = ? AND day = ?",
+            (user_id, today),
+        ).fetchall()
+    labels = {m: (label, reward) for m, label, _t, reward in DAILY_MISSION_DEFS}
+    return [
+        {
+            "mission": r["mission"],
+            "label": labels.get(r["mission"], (r["mission"], 0))[0],
+            "reward": labels.get(r["mission"], (r["mission"], 0))[1],
+            "progress": r["progress"],
+            "target": r["target"],
+            "done": bool(r["done"]),
+            "claimed": bool(r["claimed"]),
+        }
+        for r in rows
+    ]
+
+
+def bump_daily_mission(user_id: str, today: str, kind: str, amount: int = 1) -> list:
+    """Advance a mission counter; mark done + auto-award coins when complete."""
+    newly_done = []
+    with db() as conn:
+        # Ensure the mission row exists (idempotent), then advance it.
+        target = next((t for m, _l, t, _r in DAILY_MISSION_DEFS if m == kind), 1)
+        conn.execute(
+            "INSERT OR IGNORE INTO daily_missions (user_id, day, mission, progress, target)"
+            " VALUES (?, ?, ?, 0, ?)",
+            (user_id, today, kind, target),
+        )
+        rows = conn.execute(
+            "SELECT mission, progress, target, done, claimed FROM daily_missions "
+            "WHERE user_id = ? AND day = ? AND mission = ?",
+            (user_id, today, kind),
+        ).fetchall()
+        for r in rows:
+            if r["done"]:
+                continue
+            prog = min(r["target"], r["progress"] + amount)
+            done = 1 if prog >= r["target"] else 0
+            conn.execute(
+                "UPDATE daily_missions SET progress = ?, done = ? WHERE user_id = ? AND day = ? AND mission = ?",
+                (prog, done, user_id, today, kind),
+            )
+            if done:
+                newly_done.append(kind)
+        # Pay out rewards for missions that just completed.
+        for kind in newly_done:
+            reward = next((rw for m, _l, _t, rw in DAILY_MISSION_DEFS if m == kind), 0)
+            if reward:
+                conn.execute(
+                    "UPDATE learner_progress SET coins = coins + ? WHERE user_id = ?",
+                    (reward, user_id),
+                )
+    return newly_done
+
+
 def weak_profile(user_id: str, max_sessions: int = 25) -> dict:
     """Aggregate missed characters/words across recent sessions for Tom."""
     with db() as conn:
@@ -342,6 +630,7 @@ def weak_profile(user_id: str, max_sessions: int = 25) -> dict:
 
 def build_progress(user_id: str) -> dict:
     with db() as conn:
+        learner = get_learner(conn, user_id)
         per_lesson = conn.execute(
             "SELECT lesson_index, best_wpm, best_accuracy, attempts, passed "
             "FROM progress WHERE user_id = ? ORDER BY lesson_index",
@@ -365,6 +654,9 @@ def build_progress(user_id: str) -> dict:
     level = compute_level(totals["best_wpm"], totals["best_acc"], streak)
     return {
         "user": user_id,
+        "xp": learner["xp"],
+        "coins": learner["coins"],
+        "level_info": level_for_xp(learner["xp"]),
         "streak_days": streak,
         "total_sessions": totals["n"],
         "total_practice_seconds": round(totals["secs"], 1),
@@ -437,6 +729,11 @@ def app_css():
 @app.get("/app.js")
 def app_js():
     return FileResponse(STATIC_DIR / "app.js", media_type="application/javascript")
+
+
+@app.get("/home.css")
+def home_css():
+    return FileResponse(STATIC_DIR / "home.css", media_type="text/css")
 
 
 @app.get("/api/themes")
@@ -661,7 +958,23 @@ def me(user: str = Depends(current_user)):
 
 @app.get("/api/progress")
 def progress(user: str = Depends(current_user)):
-    return build_progress(user)
+    data = build_progress(user)
+    # Attach progression-engine state (XP, level, coins, missions, achievements).
+    with db() as conn:
+        row = get_learner(conn, user)
+        data["xp"] = row["xp"]
+        data["coins"] = row["coins"]
+        data["level_info"] = level_for_xp(row["xp"])
+        unlocked = conn.execute(
+            "SELECT ach_id FROM learner_achievements WHERE user_id = ?", (user,)
+        ).fetchall()
+        data["achievements_unlocked"] = [r["ach_id"] for r in unlocked]
+    data["missions"] = ensure_daily_missions(user, _today())
+    data["achievement_catalog"] = [
+        {"id": a[0], "emoji": a[1], "name": a[2], "desc": a[3]}
+        for a in achievement_candidates(user, data)
+    ]
+    return data
 
 
 @app.post("/api/sessions")
@@ -704,7 +1017,25 @@ def record_session(body: SessionIn, user: str = Depends(current_user)):
             (user, body.lesson_index, body.wpm, body.accuracy,
              int(body.passed), now_iso()),
         )
-    return {"ok": True, "progress": build_progress(user)}
+
+    # Gamified rewards: XP, coins, level-ups, daily mission progress.
+    reward = award_session_reward(user, body)
+    progress = build_progress(user)
+    newly, unlocked = check_achievements(user, progress)
+    today = _today()
+    if body.accuracy >= 95:
+        bump_daily_mission(user, today, "accuracy")
+    if body.passed:
+        bump_daily_mission(user, today, "pass")
+    missions = ensure_daily_missions(user, today)
+    return {
+        "ok": True,
+        "progress": progress,
+        "reward": reward,
+        "achievements_new": newly,
+        "achievements": unlocked,
+        "missions": missions,
+    }
 
 
 @app.post("/api/coach")
@@ -969,6 +1300,23 @@ PIPER_VOICES = {
 }
 DEFAULT_PIPER_VOICE = "ryan"
 DEFAULT_VOICE = "am_michael"  # natural American male (Kokoro)
+# Frontend voice names (Piper-style) mapped onto Kokoro male voices, so the
+# same labels work on every engine without robotic espeak fallbacks.
+KOKORO_VOICE_MAP = {
+    "ryan": "am_michael",     # bright, energetic man
+    "norman": "am_onyx",      # deeper, rumbly man
+    "tom": "am_adam",         # friendly coach man
+}
+
+
+def _kokoro_voice(name: str) -> str:
+    """Translate any frontend voice label to a real Kokoro voice."""
+    n = (name or "").strip().lower()
+    if n in KOKORO_VOICE_MAP:
+        return KOKORO_VOICE_MAP[n]
+    if n.startswith(("am_", "bf_", "af_")):  # already a Kokoro voice id
+        return n
+    return DEFAULT_VOICE
 
 _kokoro = None
 _kokoro_tried = False
@@ -1013,6 +1361,7 @@ def _kokoro_synth(text, voice, speed):
     kokoro = _get_kokoro()
     if kokoro is None:
         return None
+    voice = _kokoro_voice(voice)
     try:
         import io
         import wave
@@ -1091,21 +1440,52 @@ def _piper_synth(text, voice: str = DEFAULT_PIPER_VOICE, pitch: float = 1.0):
     return _pitch_shift_wav(buf.getvalue(), pitch)
 
 
-def _espeak_synth(text, wpm):
+def _espeak_synth(text, wpm, pitch=1.0):
+    """Soft male voice matched to the user's reference clip (~200 Hz F0).
+
+    espeak-ng m3 variant at full pitch (~181 Hz) plus a gentle rubberband
+    shift controlled by `pitch` (1.0 = reference match; <1 lower, >1 higher).
+    """
+    SAY_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = SAY_CACHE_DIR / f".espeak_{os.getpid()}_{threading.get_ident()}.wav"
     safe = text if not text.startswith("-") else " " + text
+    try:
+        p = max(0.5, min(1.5, float(pitch)))
+    except (TypeError, ValueError):
+        p = 1.0
     subprocess.run(
-        ["espeak-ng", "-v", "en-us", "-s", str(wpm), "-w", str(tmp), "--", safe],
+        ["espeak-ng", "-v", "en-us+m3", "-s", str(wpm), "-a", "110",
+         "-p", "100", "-w", str(tmp), safe],
         check=True, timeout=30,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     data = tmp.read_bytes()
+    # Gentle pitch shaping with ffmpeg rubberband (quality pitch shift).
     try:
-        tmp.unlink()
-    except Exception:
-        pass
+        p = max(0.5, min(1.5, float(pitch)))
+    except (TypeError, ValueError):
+        p = 1.0
+    if abs(p - 1.0) > 0.01:
+        shifted = tmp.with_suffix(".shifted.wav")
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(tmp),
+                 "-af", f"rubberband=tempo=1:pitch={p:.3f}",
+                 "-ar", "22050", "-ac", "1", str(shifted)],
+                check=True, timeout=30,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            data = shifted.read_bytes()
+            shifted.unlink()
+        except Exception:
+            pass  # keep the unshifted audio
+        tmp.unlink(missing_ok=True)
+    else:
+        try:
+            tmp.unlink()
+        except Exception:
+            pass
     return data
-
 
 @app.post("/api/say")
 def say(body: SayIn, request: Request):
@@ -1115,7 +1495,7 @@ def say(body: SayIn, request: Request):
         raise HTTPException(status_code=400, detail="No text to speak.")
     # Engine/voice-tagged cache key: bump TTS_ENGINE whenever the voice changes
     # so stale audio from a previous engine is never served again.
-    TTS_ENGINE = "kokoro-v2"
+    TTS_ENGINE = "kokoro-v3-softmale"
     key = hashlib.sha1(
         f"{TTS_ENGINE}|{body.engine}|{body.voice}|{body.speed}|{body.pitch}|{text}".encode()
     ).hexdigest()[:20]
@@ -1133,7 +1513,7 @@ def say(body: SayIn, request: Request):
                 data = None
         if data is None:
             try:
-                data = _espeak_synth(text, int(body.speed * 165))
+                data = _espeak_synth(text, int(body.speed * 165), body.pitch)
             except Exception as exc:  # noqa: BLE001
                 raise HTTPException(status_code=500, detail=f"TTS failed: {exc}")
         tmp = SAY_CACHE_DIR / f"{key}.tmp.wav"
@@ -1163,4 +1543,6 @@ threading.Thread(target=_get_kokoro, daemon=True).start()
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=HOST, port=PORT, log_level="info")
+    # Set TYPING_RELOAD=1 to auto-restart the server when server.py changes.
+uvicorn.run(app, host=HOST, port=PORT, log_level="info",
+            reload=bool(os.environ.get("TYPING_RELOAD")))

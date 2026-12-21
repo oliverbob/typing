@@ -133,6 +133,19 @@ body {
     gap: 25px;
     align-items: flex-start;
     margin-top: 1rem;
+    /* keyboard case / tray background */
+    background: linear-gradient(180deg, var(--kb-case-top, #262a32) 0%, var(--kb-case-bottom, #1b1f26) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 14px;
+    padding: 18px 24px 22px;
+    box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05),
+        inset 0 -2px 6px rgba(0, 0, 0, 0.30);
+    width: fit-content;
+    margin-left: auto;
+    margin-right: auto;
 }
 .keyboard-row { display: flex; gap: var(--key-gap); }
 .key {

@@ -172,6 +172,26 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) { console.warn('Error playing key sound:', e); }
     }
 
+    // ---- Soft error buzz for wrong keystrokes ----
+    function playErrorSound() {
+        if (!isAudioInitialized) initAudioContext();
+        if (!audioContext) return;
+        try {
+            const t = audioContext.currentTime;
+            const osc = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(180, t);
+            osc.frequency.exponentialRampToValueAtTime(120, t + 0.09);
+            gain.gain.setValueAtTime(0, t);
+            gain.gain.linearRampToValueAtTime(0.09, t + 0.008);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+            osc.connect(gain); gain.connect(audioContext.destination);
+            osc.start(t); osc.stop(t + 0.12);
+            osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+        } catch (e) { /* ignore audio errors */ }
+    }
+
     // ---- Celebratory sound effects (Web Audio, gated by the sound toggle) ----
     function playTone(freq, when, dur, vol = 0.16, type = 'triangle') {
         if (!audioContext) return;
@@ -213,14 +233,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const lessons = [
-        { "title": "Mission 1: Home Row March", "quest": "Roary the lion needs to cross the savanna! Help him march across the home row keys — asdf and jkl — and reach the other side.", "text": "asdf jkl; asdf jkl; a sad lad; a fall; ask a fad; adds a flash; a lass;", "targetWpm": 10, "targetAcc": 90 },
-        { "title": "Mission 2: Easy Jungle Sentences", "quest": "Bo the warthog dropped his snack words all over the trail! Help him by typing these short, easy sentences.", "text": "The cat is big. The dog is small. I see a fox. The fox runs. A log is on a hill. The cat can jump!", "targetWpm": 15, "targetAcc": 95 },
-        { "title": "Mission 3: Cheetah Speed Run", "quest": "Race the cheetah! Can you type as fast as the fastest land animal on the plains? Zoom, zoom!", "text": "The ability to type quickly and accurately is a valuable asset in today's digital world.", "targetWpm": 54, "targetAcc": 99 },
-        { "title": "Mission 4: Lily Pad Leaps", "quest": "Hop across the lily pads without sinking! Keep those paws bouncing on the home row.", "text": "fall saves flask; half as safe; a dark badge; glad lads; asks a fad; a sad dash;", "targetWpm": 30, "targetAcc": 95 },
-        { "title": "Mission 5: High Branch Reach", "quest": "The juiciest fruit grows on the high branches! Stretch your fingers up to the top row and pick it all.", "text": "The quiet typist wrote precise words above the home row, keeping every finger in place.", "targetWpm": 35, "targetAcc": 95 },
-        { "title": "Mission 6: Jungle Code Crackers", "quest": "Decode the meerkats' secret message! Numbers and symbols are the tricky codes of the jungle.", "text": "Call 555-0198 before 9:30 AM on Jan 3, 2026 - order #42 costs $18.75 (not $81.75!).", "targetWpm": 30, "targetAcc": 92 },
-        { "title": "Mission 7: Parrot Punctuation", "quest": "Pearl the parrot repeats everything but forgets the punctuation! Add the commas, quotes and question marks to her stories.", "text": "\"Where are you going?\" she asked. \"I'm fine,\" he said, slowly, with a small, tired smile.", "targetWpm": 35, "targetAcc": 93 },
-        { "title": "Mission 8: The Great Jungle Race", "quest": "The whole jungle is watching the final race! Type with speed AND accuracy to win the golden banana. Roar some style!", "text": "Great typists blend speed with accuracy: steady rhythm, light touch, eyes on the text, and zero panic when a slip occurs.", "targetWpm": 45, "targetAcc": 96 }
+        { "title": "Mission 1: Home Row March", "quest": "Roary the lion needs to cross the savanna! Help him practice his first steps on the home row — asdf and jkl;. Take it slow, friend.", "text": "asdf jkl; asdf jkl; sad dad; a fall; ask a fad;", "targetWpm": 12, "targetAcc": 88 },
+        { "title": "Mission 2: Easy Jungle Sentences", "quest": "Bo the warthog dropped his snack words all over the trail! Help him with these tiny, easy sentences.", "text": "The cat is big. The dog is big. I see a fox. A log is on a hill.", "targetWpm": 15, "targetAcc": 93 },
+        { "title": "Mission 3: Cheetah Speed Run", "quest": "Race the cheetah! Can you type as fast as the fastest land animal on the plains? Zoom, zoom!", "text": "The ability to type quickly and accurately is a valuable asset in today's digital world.", "targetWpm": 81, "targetAcc": 99 },
+        { "title": "Mission 4: Lily Pad Leaps", "quest": "Hop across the lily pads without sinking! Keep those paws bouncing on the home row.", "text": "fall saves flask; half as safe; a dark badge; glad lads; asks a fad; a sad dash;", "targetWpm": 45, "targetAcc": 98 },
+        { "title": "Mission 5: High Branch Reach", "quest": "The juiciest fruit grows on the high branches! Stretch your fingers up to the top row and pick it all.", "text": "The quiet typist wrote precise words above the home row, keeping every finger in place.", "targetWpm": 52, "targetAcc": 98 },
+        { "title": "Mission 6: Jungle Code Crackers", "quest": "Decode the meerkats' secret message! Numbers and symbols are the tricky codes of the jungle.", "text": "Call 555-0198 before 9:30 AM on Jan 3, 2026 - order #42 costs $18.75 (not $81.75!).", "targetWpm": 45, "targetAcc": 95 },
+        { "title": "Mission 7: Parrot Punctuation", "quest": "Pearl the parrot repeats everything but forgets the punctuation! Add the commas, quotes and question marks to her stories.", "text": "\"Where are you going?\" she asked. \"I'm fine,\" he said, slowly, with a small, tired smile.", "targetWpm": 52, "targetAcc": 96 },
+        { "title": "Mission 8: The Great Jungle Race", "quest": "The whole jungle is watching the final race! Type with speed AND accuracy to win the golden banana. Roar some style!", "text": "Great typists blend speed with accuracy: steady rhythm, light touch, eyes on the text, and zero panic when a slip occurs.", "targetWpm": 67, "targetAcc": 99 }
     ];
 
     function startLesson(lesson) {
@@ -470,9 +490,10 @@ document.addEventListener('DOMContentLoaded', () => {
     function startRace(lesson) {
         if (!raceTrack) return;
         raceTotal = lesson.text.length;
-        // GHOST_PACE slows the cheetah: it runs at a fraction of target pace.
-        // 0.06 = 10x slower than the old 0.6, so the cheetah ambles.
-        const GHOST_PACE = 0.06;
+        // GHOST_PACE controls the cheetah's speed as a fraction of target pace.
+        // 1.0 = VERY HARD: the cheetah runs at full target WPM — you must keep
+        // pace perfectly just to stay with it.
+        const GHOST_PACE = 1.0;
         raceTargetCps = (lesson.targetWpm * 5 * GHOST_PACE) / 60; // chars per second
         raceStart = null;
         raceActive = true;
@@ -795,7 +816,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const DIFFICULTY = {
         easy:   { wpm: 0.6,  acc: -6 },
         normal: { wpm: 1.0,  acc: 0 },
-        hard:   { wpm: 1.3,  acc: 2 },
+        hard:   { wpm: 1.6,  acc: 3 },
     };
 
     // Easy mode swaps in short, gentle passages. Each mission has a POOL of
@@ -803,6 +824,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // repeats twice in a row, so lessons always feel fresh.
     const EASY_TEXT = {
         1: [
+            "ASDF JKL; ASDF JKL;",
             "asdf jkl; asdf",
             "aaa sss ddd lll; kkk jjj fff",
             "fall; ask; sad; lad; flask;",
@@ -901,11 +923,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // Each step maps to an array of passages; one is picked at random, never
     // the same one twice in a row.
     const LEARN_EASY = [
-        ["aaa sss ddd; sad; dad;", "fad adds; gas; gag;", "ddd fff; a sad dad;", "sss aaa; dad; fad"],
-        ["jjj kkk lll; ask; lad;", "hall; lash; half;", "hjk l;; ask a lad;", "ddd jjj; all; hal"],
-        ["a sad lad; add a flask;", "dad and sad lads;", "fall; gash; lash;", "a flask; all falls;"],
-        ["wet; rest; tree;", "are; eat; west;", "the tree is wet;", "rest; west; tree; are"],
-        ["you; toy; pot;", "quote; quiet;", "you are quiet;", "pot; toy; you; quote"],
+        ["aaa sss; ddd fff;", "sad; dad;", "a sad dad;", "dad; fad; gas; sad", "asdf jkl; asdf jkl;", "fff ddd sss aaa; all sad dads;", "add; fad; gas; sass;"],
+        ["jjj kkk; lll;", "ask; lad;", "a lad; a lash;", "ask a lad; jkl", "jkl; asdf; jkl; asdf;", "kalk; jall; flak; skull; jack;"],
+        ["a sad lad;", "add; fall;", "sad lads;", "a lad adds;", "fall; flask; flak; jack; salad;"],
+        ["wet; rest; tree;", "are; eat; west;", "the tree is wet;", "rest; west; tree; are", "ate; rate; tare; set; net; yet;"],
+        ["you; toy; pot;", "quote; quiet;", "you are quiet;", "pot; toy; you; quote", "top; stop; shop; spot; not; got;"],
         ["box; vex; text;", "verb; civet;", "a vexed box;", "text; vex; box; verb"],
         ["man; name; mince;", "and; moment;", "a man and his name;", "mince; man; name; and"],
         ["123 456;", "call 555;", "#42 and $18.75;", "9:30 AM; 2026; 1-2-3"],
@@ -1115,13 +1137,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ============ Jungle buddies: Roary the lion & Bo the warthog ============
     const BUDDY_LINES = {
-        greet: ["Roar! Welcome to the jungle, typist!", "Bo says hi! Let's type!", "New adventure alert! Let's go!", "Roary & Bo are ready to type with you!"],
-        cheer: ["ROAR-some typing!", "Bo is doing his happy dance!", "You're a jungle typing legend!", "High five! That was brilliant!", "The whole savanna is proud of you!"],
+        greet: ["A soft hello, friend. Welcome to the jungle.", "Bo says hi... let's type together, nice and calm.", "A new adventure awaits, whenever you're ready.", "Roary & Bo are here to type with you, gently."],
+        cheer: ["That was beautiful typing, friend.", "Bo is doing a little happy wiggle!", "You're a jungle typing legend!", "Well done — that was brilliant!", "The whole savanna is quietly proud of you."],
         encourage: ["Almost! Roary believes in you!", "Bo tripped too — try once more!", "Every typo is just a bump on the trail!", "You've got this, friend. Go again!", "Shake it off — the jungle roots for you!"],
         mission: ["New mission, buddy!", "Onward to the next adventure!", "Bo packed his snacks. Let's move!", "Roary spotted our next challenge!"],
-        go: ["Type it out!", "Show them those typing skills!", "Let's roar!", "Go, go, GO!"],
+        go: ["Type it out, at your own pace.", "Show them those typing skills, gently.", "Ready when you are.", "Let's go, nice and steady."],
         tickle: ["Hehe, that tickles!", "Roary says: keep typing!", "Bo likes you!", "Less tickling, more typing!"],
-        bo: ["Bo says: snort! Let's type!", "Bo is hungry... for VICTORY!", "Bo waddled all this way to cheer you!", "Don't mind Bo, he's just excited!", "Bo says: mud nap later, typing now!", "Bo tripped over a root. He's fine!"]
+        bo: ["Bo says hi... softly. Shall we type together?", "Bo is rooting for you, very quietly.", "Bo waddled all this way just to cheer you on.", "Bo believes in you. Gently, one keystroke at a time.", "Bo says: no rush, friend. Typing is nice and slow.", "Bo tripped over a root... he's okay, really. Let's keep going softly."]
     };
     function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
@@ -1299,67 +1321,67 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- Learn mode: step-by-step, key-by-key curriculum (home row → expanding) ----
     const CURRICULUM = [
         {
-            title: 'Left Home Row — A S D F G',
-            keys: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'],
-            fingers: '<b>A</b>=left pinky · <b>S</b>=left ring · <b>D</b>=left middle · <b>F</b>=left index · <b>G</b>=left index. Rest your fingers here and always return home after each tap.',
-            text: 'aaa sss ddd fff ggg, sad dad fad adds, gas, gag, dad, a sad fad, adds, fads, sad',
-            targetWpm: 8, targetAcc: 90,
+            title: 'First Keys — A S D F',
+            keys: ['KeyA', 'KeyS', 'KeyD', 'KeyF'],
+            fingers: 'Welcome, beginner! Rest your fingers on <b>A S D F</b>. One finger per key. Tap slowly — no rush at all!',
+            text: 'aaa sss ddd fff, sad dad, fad, gas, add, sad fad, dad adds',
+            targetWpm: 8, targetAcc: 89,
         },
         {
             title: 'Right Home Row — H J K L ;',
             keys: ['KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon'],
             fingers: '<b>H</b>=right index · <b>J</b>=right index · <b>K</b>=right middle · <b>L</b>=right ring · <b>;</b>=right pinky. Your right hand mirrors the left.',
             text: 'ask a lad, all falls, a flask, hall, lash, half, had a lass, jkl;, hjk l;',
-            targetWpm: 10, targetAcc: 90,
+            targetWpm: 16, targetAcc: 94,
         },
         {
             title: 'Full Home Row + Space',
             keys: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Space'],
             fingers: 'Both hands on the home row. Use your <b>thumbs</b> for the space bar. Mix left and right keys smoothly.',
             text: 'a sad lad asks, add a flask, fall, gash, lash, sad lads, all falls, a flask, a gash',
-            targetWpm: 12, targetAcc: 92,
+            targetWpm: 19, targetAcc: 96,
         },
         {
             title: 'Top Row — Left (Q W E R T)',
             keys: ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'],
             fingers: '<b>Q</b>=pinky · <b>W</b>=ring · <b>E</b>=middle · <b>R</b>=index · <b>T</b>=index. Reach up with one finger, then return home.',
             text: 'west wet tree, are eat rest, water, treat, a wet west, are we? rest, tree',
-            targetWpm: 12, targetAcc: 92,
+            targetWpm: 19, targetAcc: 96,
         },
         {
             title: 'Top Row — Right (Y U I O P)',
             keys: ['KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP'],
             fingers: '<b>Y</b>=index · <b>U</b>=index · <b>I</b>=middle · <b>O</b>=ring · <b>P</b>=pinky. The right hand reaches up to the top row.',
             text: 'you are a typist, your quiet quote, poetry, output, toys, you, your, quiet',
-            targetWpm: 14, targetAcc: 93,
+            targetWpm: 22, targetAcc: 97,
         },
         {
             title: 'Bottom Row — Left (Z X C V B)',
             keys: ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB'],
             fingers: '<b>Z</b>=pinky · <b>X</b>=ring · <b>C</b>=middle · <b>V</b>=index · <b>B</b>=index. Reach down, then snap back home.',
             text: 'exactly, civic, verb, box, vex, buzz, jazz, text, a brave civet, exact box',
-            targetWpm: 14, targetAcc: 93,
+            targetWpm: 22, targetAcc: 97,
         },
         {
             title: 'Bottom Row — Right (N M , . /)',
             keys: ['KeyN', 'KeyM', 'Comma', 'Period', 'Slash'],
             fingers: '<b>N</b>=index · <b>M</b>=index · <b>,</b>=middle · <b>.</b>=ring · <b>/</b>=pinky. You now cover the whole keyboard.',
             text: 'and a man, many names, moment, command, connect, number, mince, connect',
-            targetWpm: 15, targetAcc: 94,
+            targetWpm: 24, targetAcc: 98,
         },
         {
             title: 'Numbers & Symbols',
             keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'],
             fingers: 'Use the correct finger for each number-row key. Try typing the numbers without looking down!',
             text: '123 456 789 0, call 555, 2026, #42, $18.75, 9:30 AM, 1-2-3',
-            targetWpm: 12, targetAcc: 90,
+            targetWpm: 19, targetAcc: 94,
         },
         {
             title: 'Review — Pangrams & Flow',
             keys: [],
             fingers: 'You know every key! Now build rhythm and flow. Eyes on the screen, not the keyboard.',
             text: 'the quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump!',
-            targetWpm: 25, targetAcc: 95,
+            targetWpm: 40, targetAcc: 99,
         },
     ];
 
@@ -1442,15 +1464,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!cachedVoices.length) refreshVoices();
         const en = cachedVoices.filter(v => /^en/i.test(v.lang || ''));
         const pool = en.length ? en : cachedVoices;
-        // Prefer male voices (Tom is a guy) — known male names first, then a
-        // Google "Male" variant, then any male-sounding name as a last resort.
-        const maleRe = /daniel|david|mark|james|george|fred|alex|tom|guy|male/i;
-        return (
-            pool.find(v => /male/i.test(v.name)) ||
-            pool.find(v => /natural|google/i.test(v.name) && maleRe.test(v.name)) ||
-            pool.find(v => maleRe.test(v.name)) ||
-            pool[0] || null
-        );
+        // Tom's voice: MALE voices only. David first, then other known male
+        // voices. If nothing male is installed, return null so speakRobust()
+        // falls back to the server's soft man's voice.
+        const male = v => /david|daniel|guy|male|ryan|fred|alex|arthur|jorge|diego|james|george/i.test(v.name || '');
+        const pick = pool.find(v => /david/i.test(v.name || '')) || pool.find(male);
+        return pick || null;
     }
     // Robust speak: pick a real voice, set lang, resume (Chrome pause bug), cancel-then-speak.
     let currentServerAudio = null;
@@ -1499,20 +1518,23 @@ document.addEventListener('DOMContentLoaded', () => {
         tomSpeechQueue.push({ text: text, gen: tomGeneration, voice: opts.voice || null, speed: opts.speed || null, pitch: opts.pitch != null ? opts.pitch : null });
         tomPlayNext();
     }
-    // Roary the lion speaks with his own deep, rumbly server voice.
+    // Roary the lion speaks in a soft man's voice — calm, warm and kind.
+    // pitch 1.0 matches the reference voice exactly; slightly under for calm.
     function roarSpeak(text) {
-        playServerSpeech(text, { voice: "norman", speed: 0.7 });
+        playServerSpeech(text, { voice: "ryan", engine: "kokoro", speed: 0.95, pitch: 1.0 });
     }
-    // Bo the warthog speaks in a low, wobbly version of the same voice.
+    // Bo the warthog speaks in the same soft man's voice, a touch gentler.
     function boSpeak(text) {
-        playServerSpeech(text, { voice: "norman", speed: 1.0, pitch: 0.7 });
+        playServerSpeech(text, { voice: "ryan", engine: "kokoro", speed: 0.9, pitch: 1.0 });
     }
     function speakRobust(text, opts) {
         opts = opts || {};
         if (!buddyVoiceOn) return false;
         if (opts.roar) { roarSpeak(text); return true; }
-        // Prefer a native browser voice when one exists (instant + natural).
-        const v = ('speechSynthesis' in window) ? pickVoice() : null;
+        // Prefer a native browser voice when one exists (instant + natural),
+        // unless the caller explicitly asks for the soft server voice.
+        // Only male voices here — a female voice would break the "man's voice" rule.
+        const v = (!opts.engine && 'speechSynthesis' in window) ? pickVoice() : null;
         if (v) {
             try {
                 tomStopSpeech();   // queued server audio would talk over this
@@ -1521,15 +1543,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 const u = new SpeechSynthesisUtterance(text);
                 u.voice = v; u.lang = v.lang;
                 u.rate = opts.rate != null ? opts.rate : 1.05;
-                u.pitch = opts.pitch != null ? opts.pitch : 1.1;
+                // Clamp pitch so the voice never sounds feminine.
+                u.pitch = Math.min(1.0, opts.pitch != null ? opts.pitch : 0.9);
                 u.volume = opts.volume != null ? opts.volume : 0.95;
                 synth.resume();
                 synth.speak(u);
                 return true;
             } catch (e) { /* fall through to server TTS */ }
         }
-        // Fallback: server-side TTS (works even when the browser has no voices).
-        return playServerSpeech(text);
+        // Fallback: server-side TTS with the soft man's voice (no browser voices).
+        return playServerSpeech(text, { engine: "kokoro", speed: 0.9, pitch: 1.0 });
     }
 
     // Tom only speaks when clicked - no automatic greetings.
@@ -1541,10 +1564,10 @@ document.addEventListener('DOMContentLoaded', () => {
             bubble.textContent = TOM_GREETING;
             bubble.classList.remove('hidden');
         }
-        speakRobust(TOM_GREETING, { rate: 1.0, pitch: 1.3, volume: 0.95 });
+        speakRobust(TOM_GREETING, { rate: 0.92, pitch: 0.8, volume: 0.95 });
     }
 
-    function speak(text) { speakRobust(text, { rate: 1.05, pitch: 1.15 }); }
+    function speak(text) { speakRobust(text, { rate: 0.98, pitch: 0.85 }); }
 
     // ---- Gemma: the vocal AI coach that follows your progress ----
     const gemmaCompanion = document.getElementById('gemma-companion');
@@ -1569,7 +1592,7 @@ document.addEventListener('DOMContentLoaded', () => {
             gemmaCompanion._speakT = setTimeout(() => gemmaCompanion.classList.remove('speaking'), opts.duration || 5200);
         }
         if (opts.speak !== false) {
-            speakRobust(text, { rate: 1.0, pitch: 1.3, volume: 0.95 });
+            speakRobust(text, { rate: 0.98, pitch: 0.85, volume: 0.95 });
         }
     }
 
@@ -1858,7 +1881,14 @@ document.addEventListener('DOMContentLoaded', () => {
             .some(id => { const m = document.getElementById(id); return m && !m.classList.contains('hidden'); });
         if (!inFormField && !anyModalOpen && ae !== inputFieldEl) inputFieldEl.focus();
         if (e.key === 'Tab' && document.activeElement === inputFieldEl) { e.preventDefault(); const start = inputFieldEl.selectionStart; inputFieldEl.value = inputFieldEl.value.substring(0, start) + ' ' + inputFieldEl.value.substring(start); inputFieldEl.selectionStart = inputFieldEl.selectionEnd = start + 1; inputFieldEl.dispatchEvent(new Event('input', { bubbles: true })); playKeySound('space'); return; }
-        if (document.activeElement === inputFieldEl) { let keyType = 'normal'; if (e.key === 'Backspace') keyType = 'backspace'; else if (e.key === ' ' || e.code === 'Space') keyType = 'space'; else if (e.key === 'Enter') keyType = 'enter'; else if (e.key.length === 1) keyType = 'letter'; if (keyType !== 'normal' || (e.key.length === 1 && !e.ctrlKey && !e.altKey)) playKeySound(keyType); }
+        if (document.activeElement === inputFieldEl) { let keyType = 'normal'; if (e.key === 'Backspace') keyType = 'backspace'; else if (e.key === ' ' || e.code === 'Space') keyType = 'space'; else if (e.key === 'Enter') keyType = 'enter'; else if (e.key.length === 1) keyType = 'letter'; if (keyType !== 'normal' || (e.key.length === 1 && !e.ctrlKey && !e.altKey)) {
+            let wrong = false;
+            if (keyType === 'letter') {
+                const pos = inputFieldEl.value.length;
+                wrong = !!state.text && pos < state.text.length && inputFieldEl.value[pos] !== state.text[pos];
+            }
+            if (wrong) playErrorSound(); else playKeySound(keyType);
+        } }
         const keyElement = document.querySelector(`.key[data-key="${e.code}"]`); if (keyElement) keyElement.classList.add('key-pressed');
     }
 
@@ -1936,9 +1966,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Idle chatter: Roary & Bo keep talking to each other while you type.
     const BUDDY_CHAT = [
-        ["Roary: Bo, your typing form is improving!", "Bo: And Roary, your roars are getting scarier!"],
+        ["Roary: Bo, your typing form is improving.", "Bo: And Roary, your roars are getting cozier."],
         ["Bo: Do you think the cheetah can type 100 WPM?", "Roary: No. But I can ROAR 100 times!"],
-        ["Roary: Stay focused, typist!", "Bo: I'm focused. On snacks."],
+        ["Roary: Take your time, typist.", "Bo: I'm relaxed. Thinking about snacks."],
         ["Bo: My snout smells victory!", "Roary: That's mud, Bo."],
         ["Roary: One more mission, then a lion nap.", "Bo: A lion nap sounds perfect."]
     ];
@@ -2292,6 +2322,212 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         loadProgress();
     })();
+    // ======================================================================
+    // ===== Home screen (typing.com style lessons browser) =====
+    // ======================================================================
+    const homeScreen = document.getElementById('home-screen');
+    const gameContainerEl = document.querySelector('.container');
+
+    // Tree levels: name + XP threshold (levels grow as you pass missions/steps).
+    const TREE_LEVELS = ['Sapling', 'Typing Tree', 'Blooming Tree', 'Fruitful Tree', 'Jungle Master'];
+    function treeLevelFor(xp) {
+        let lvl = 0;
+        // ~100 XP per level keeps the tree moving at a kid-friendly pace.
+        while (lvl < TREE_LEVELS.length - 1 && xp >= (lvl + 1) * 100) lvl++;
+        return lvl;
+    }
+
+    function homeTotalXp() {
+        // XP = passed curriculum steps + passed missions + sessions bonus.
+        try {
+            const steps = JSON.parse(localStorage.getItem('typing.learn') || '[]').length;
+            const p = JSON.parse(localStorage.getItem('typing.progress.' + (currentUserId() || 'guest')) || '{}');
+            const missions = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && e.passed).length;
+            return steps * 60 + missions * 100 + (p.total_sessions || 0) * 10;
+        } catch (e) { return 0; }
+    }
+
+    function homeStats() {
+        try {
+            const p = JSON.parse(localStorage.getItem('typing.progress.' + (currentUserId() || 'guest')) || '{}');
+            return p;
+        } catch (e) { return {}; }
+    }
+
+    function fmtMinutes(sec) {
+        const m = Math.round((sec || 0) / 60);
+        if (m < 60) return m + 'm';
+        return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+    }
+
+    function renderHome() {
+        if (!homeScreen) return;
+        const p = homeStats();
+        const xp = homeTotalXp();
+        const lvl = treeLevelFor(xp);
+        const nextAt = (lvl + 1) * 100;
+        const pct = lvl >= TREE_LEVELS.length - 1 ? 100 : Math.round(((xp - lvl * 100) / 100) * 100);
+
+        document.getElementById('home-tree-label').textContent = `${TREE_LEVELS[lvl]} (${lvl + 1}/${TREE_LEVELS.length})`;
+        document.getElementById('home-progress-fill').style.width = pct + '%';
+        document.getElementById('home-progress-text').textContent =
+            lvl >= TREE_LEVELS.length - 1 ? 'Max level reached! 🎉' : `${nextAt - xp} xp to the next level`;
+
+        document.getElementById('hs-wpm').textContent = p.best_wpm || 0;
+        document.getElementById('hs-acc').textContent = p.best_accuracy || 100;
+        document.getElementById('hs-time').textContent = fmtMinutes(p.total_practice_seconds);
+        document.getElementById('home-streak-days').textContent = p.streak_days || 0;
+
+        // Daily goal ring (15 min target, live timer while typing).
+        updateDailyGoal();
+
+        // Sidebar: curriculum steps.
+        const sidebar = document.getElementById('home-sidebar');
+        sidebar.querySelectorAll('.home-lesson-item, .home-sub-h').forEach(el => el.remove());
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        // Insert after the first h3, preserving curriculum order.
+        const firstH3 = sidebar.querySelector('h3');
+        let anchor = firstH3 ? firstH3.nextSibling : null;
+        CURRICULUM.forEach((c, i) => {
+            const item = document.createElement('div');
+            item.className = 'home-lesson-item' + (done.includes(i) ? ' done' : '');
+            item.innerHTML = `<span>Learn the Keys ${i + 1}<span class="home-sub">${c.title}</span></span>
+                <span class="play-chip"><i class="fas ${done.includes(i) ? 'fa-check' : 'fa-play'}"></i></span>`;
+            item.addEventListener('click', () => startLearnFromHome(i));
+            sidebar.insertBefore(item, anchor);
+            anchor = item.nextSibling;
+        });
+
+        // Missions item click → mission map.
+        const missionsItem = document.getElementById('home-missions-item');
+        if (missionsItem && !missionsItem._wired) {
+            missionsItem._wired = true;
+            missionsItem.addEventListener('click', () => { renderMap(); document.getElementById('map-modal').classList.remove('hidden'); });
+        }
+
+        // Panel: unit progress + lesson cards for current tab.
+        renderHomePanel();
+    }
+
+    function renderHomePanel() {
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const pct = Math.round((done.length / CURRICULUM.length) * 100);
+        document.getElementById('home-panel-fill').style.width = pct + '%';
+        document.getElementById('home-panel-pct').textContent = pct + '% Complete';
+        document.getElementById('home-panel-title').textContent = 'Starting Out';
+
+        const box = document.getElementById('home-panel-lessons');
+        box.innerHTML = '';
+        CURRICULUM.forEach((c, i) => {
+            const isDone = done.includes(i);
+            const card = document.createElement('div');
+            card.className = 'home-lesson-card';
+            card.innerHTML = `
+                <div class="home-lesson-num">${i + 1}</div>
+                <div class="home-lesson-main">
+                    <div class="home-lesson-name">${c.title}</div>
+                    <div class="home-lesson-meta">
+                        <span>Target: ${c.targetWpm} WPM</span><span>${c.targetAcc}% Acc</span>
+                        <span>${isDone ? '✓ Passed' : 'Not started'}</span>
+                    </div>
+                    <div class="home-lesson-segs">${'<span class="done"></span>'.repeat(isDone ? 5 : 0)}${'<span></span>'.repeat(isDone ? 0 : 5)}</div>
+                </div>
+                <button class="home-restart-btn"><i class="fas fa-${isDone ? 'rotate-right' : 'play'}"></i> ${isDone ? 'Restart' : 'Start'}</button>`;
+            card.querySelector('button').addEventListener('click', () => startLearnFromHome(i));
+            box.appendChild(card);
+        });
+    }
+
+    function startLearnFromHome(step) {
+        if (!homeScreen) return;
+        homeScreen.classList.add('home-hidden');
+        gameContainerEl.classList.remove('home-hidden');
+        enterLearn(step);
+        if (typeof inputFieldEl !== 'undefined' && inputFieldEl) inputFieldEl.focus();
+    }
+
+    function showHomeScreen() {
+        if (!homeScreen) return;
+        gameContainerEl.classList.add('home-hidden');
+        homeScreen.classList.remove('home-hidden');
+        renderHome();
+        if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    }
+
+    // Live daily-goal clock: counts minutes spent typing today (session-based).
+    let dailyGoalSeconds = 0;
+    let dailyGoalTimer = null;
+    function updateDailyGoal() {
+        const el = document.getElementById('dg-time');
+        if (!el) return;
+        const m = Math.floor(dailyGoalSeconds / 60);
+        const s = dailyGoalSeconds % 60;
+        el.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+    function tickDailyGoal() {
+        if (state.isTestRunning) {
+            dailyGoalSeconds++;
+            updateDailyGoal();
+        }
+    }
+    if (!dailyGoalTimer) dailyGoalTimer = setInterval(tickDailyGoal, 1000);
+
+    // Nav tabs (cosmetic except Games/Themes which do something real).
+    document.querySelectorAll('.home-nav button').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.home-nav button').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            const tab = btn.dataset.tab;
+            const gamesBox = document.getElementById('home-games');
+            if (tab === 'games' || tab === 'tests' || tab === 'progress' || tab === 'pets' || tab === 'themes') {
+                // Show the games strip for games; other tabs keep lessons panel.
+                gamesBox.classList.toggle('home-hidden', tab !== 'games');
+                if (tab === 'games' && !gamesBox.dataset.filled) {
+                    gamesBox.dataset.filled = '1';
+                    gamesBox.innerHTML = `
+                        <div class="home-game-card" data-game="pit"><span class="gg">🌋</span>Pit Run</div>
+                        <div class="home-game-card" data-game="race"><span class="gg">🐆</span>Cheetah Race</div>
+                        <div class="home-game-card" data-game="daily"><span class="gg">🌟</span>Daily Challenge</div>
+                        <div class="home-game-card" data-game="custom"><span class="gg">✏️</span>Type Your Own</div>`;
+                    gamesBox.querySelectorAll('.home-game-card').forEach(gc => {
+                        gc.addEventListener('click', () => {
+                            showHomeScreen();
+                            const g = gc.dataset.game;
+                            if (g === 'pit') { document.getElementById('pit-modal').classList.remove('hidden'); }
+                            else if (g === 'daily') { document.getElementById('daily-btn').click(); }
+                            else if (g === 'custom') { document.getElementById('custom-modal').classList.remove('hidden'); }
+                            else if (g === 'race') { loadLesson(0); }
+                        });
+                    });
+                }
+            }
+            if (tab === 'games') gamesBox.classList.remove('home-hidden');
+        });
+    });
+
+    // Theme button on home opens the theme picker.
+    const homeThemeBtn = document.getElementById('home-theme-btn');
+    if (homeThemeBtn) homeThemeBtn.addEventListener('click', () => {
+        document.getElementById('theme-modal').classList.remove('hidden');
+    });
+    // Username click → auth modal.
+    const homeUsername = document.getElementById('home-username');
+    if (homeUsername) homeUsername.addEventListener('click', () => showAuthModal('login'));
+
+    // "Exit to Home" button injected into the lesson info bar.
+    if (lessonTitleEl && lessonTitleEl.parentNode && !document.getElementById('exit-home-btn')) {
+        const exitBtn = document.createElement('button');
+        exitBtn.id = 'exit-home-btn';
+        exitBtn.innerHTML = '<i class="fas fa-home"></i> Home';
+        exitBtn.title = 'Back to the lesson home page';
+        exitBtn.style.cssText = 'margin-left:12px;border:none;background:#29a3dd;color:#fff;border-radius:8px;padding:6px 14px;font-weight:700;cursor:pointer;font-family:inherit;';
+        exitBtn.addEventListener('click', showHomeScreen);
+        lessonTitleEl.parentNode.insertBefore(exitBtn, lessonTitleEl.nextSibling);
+    }
+
+    // Boot: land on the home screen first (like typing.com).
+    showHomeScreen();
+
     // Tom speaks only on click - no auto-greetings on load.
     console.log('Typing trainer initialized.');
 });
