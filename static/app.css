@@ -6,8 +6,8 @@
     --correct-color: #98c379;
     --light-on-color: #98c379;
     --light-off-color: #21252b;
-    --font-body: 'Nunito', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-body: 'Poppins', sans-serif;
+    --font-mono: 'Source Code Pro', monospace;
     --key-gap: 8px;
     --base-key-size: 50px;
     --panel-color: #21252b;
@@ -64,14 +64,12 @@ body {
 #lesson-title {
     margin: 0;
     font-size: 1.8rem;
-    color: var(--text-color);
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+    color: var(--main-color);
 }
 #lesson-targets {
     font-size: 1rem;
     color: var(--text-color);
-    opacity: 0.9;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    opacity: 0.8;
 }
 .stats {
     display: flex;
@@ -1080,61 +1078,3 @@ body::before {
     .report-content { max-height: none; max-width: none; width: 100%; box-shadow: none; border: none; }
     .report-head button { display: none !important; }
 }
-
-/* ---- Live coin HUD: earn coins while typing ---- */
-#coin-hud {
-    position: fixed;
-    top: 14px;
-    right: 18px;
-    z-index: 900;
-    background: linear-gradient(135deg, #2b2f3a, #1e222b);
-    border: 2px solid #f5b942;
-    border-radius: 14px;
-    padding: 8px 16px;
-    font-weight: 700;
-    font-size: 18px;
-    color: #f5b942;
-    box-shadow: 0 4px 18px rgba(0,0,0,.35);
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    user-select: none;
-    transition: transform .15s ease;
-}
-#coin-hud .coin-hud-sub { font-size: 11px; font-weight: 600; color: #9aa3b2; }
-#coin-hud.pop { transform: scale(1.18); }
-#coin-hud.hidden { display: none !important; }
-
-/* floating "+1" that rises from where you typed */
-.coin-fly {
-    position: fixed;
-    z-index: 950;
-    pointer-events: none;
-    font-weight: 800;
-    font-size: 16px;
-    color: #ffd76e;
-    text-shadow: 0 1px 4px rgba(0,0,0,.5);
-    animation: coin-fly-up .8s ease-out forwards;
-}
-@keyframes coin-fly-up {
-    0%   { opacity: 1; transform: translateY(0) scale(1); }
-    100% { opacity: 0; transform: translateY(-46px) scale(1.25); }
-}
-
-/* ---- Games for sale: locked cards & price tags ---- */
-.arcade-card.locked-game { cursor: pointer; }
-.arcade-card.locked-game .ac-banner { filter: grayscale(0.7) brightness(0.75); }
-.arcade-card.locked-game:hover { outline: 2px solid #f5b942; }
-.arcade-card.locked-game .ac-emoji::after { content: ''; }
-.ac-price {
-    display: inline-block;
-    margin-top: 6px;
-    padding: 2px 10px;
-    background: #f5b942;
-    color: #333;
-    border-radius: 12px;
-    font-size: 0.85rem;
-    font-weight: 700;
-}
-.shop-btn.cant { opacity: 0.6; }
-#game-buy-modal .modal-content { max-width: 380px; }

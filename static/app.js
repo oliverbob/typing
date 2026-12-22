@@ -73,7 +73,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let apiAvailable = true;
     let sessionStartMs = null;
 
-    let state = { currentLessonIndex: 0, text: "", input: "", startTime: null, isTestRunning: false, activeLesson: null, justFinished: false };
+    let state = { currentLessonIndex: 0, text: "", input: "", startTime: null, isTestRunning: false, activeLesson: null };
     let hintUsed = false;
     let isGamePaused = false;
     let audioContext;
@@ -309,7 +309,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function handleInput() {
-        if (!state.isTestRunning && inputFieldEl.value.length > 0) { state.isTestRunning = true; state.justFinished = false; state.startTime = new Date(); sessionStartMs = Date.now(); comboCount = 0; prevInputLen = 0; liveSessionReset(); try { liveHudShow(true); } catch (e) {} }
+        if (!state.isTestRunning && inputFieldEl.value.length > 0) { state.isTestRunning = true; state.startTime = new Date(); sessionStartMs = Date.now(); comboCount = 0; prevInputLen = 0; }
         const al0 = state.activeLesson;
         if (al0 && al0.pit) {
             const v0 = inputFieldEl.value;
@@ -325,7 +325,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (newVal.length > prevInputLen) {
             const idx = prevInputLen;
             if (newVal[idx] === state.text[idx]) {
-                try { liveEarnKeystroke(null); } catch (e) {}
                 comboCount++;
                 if (comboCount > maxCombo) maxCombo = comboCount;
                 updateComboDisplay();
@@ -344,15 +343,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         prevInputLen = newVal.length;
         if (state.text.length > 0) updateProgressPie((state.input.length / state.text.length) * 100);
-        if (state.input.length >= state.text.length) {
-            if (testState && testState.kind === 'page' && testState.page < testState.pages) {
-                testState.page++;
-                showToast('📄 Page ' + testState.page + ' of ' + testState.pages, 'success');
-                loadTestText(false);
-                return;
-            }
-            state.isTestRunning = false; state.justFinished = true; inputFieldEl.blur(); showResults();
-        }
+        if (state.input.length >= state.text.length) { state.isTestRunning = false; inputFieldEl.blur(); showResults(); }
     }
 
     // ---- Pit mode: cross the pits, wrong letter = fall ----
@@ -432,11 +423,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const next = PET_STAGES[idx + 1];
         const avatar = document.getElementById('pet-avatar');
         const nameEl = document.getElementById('pet-name');
-        const equipped = (typeof petsEquipped === 'function') ? petsEquipped() : '';
-        const equippedPet = equipped && typeof PETS !== 'undefined' ? PETS.find(p => p.name === equipped) : null;
-        if (avatar) avatar.textContent = equippedPet ? equippedPet.emoji : st.emoji;
-        if (nameEl) nameEl.textContent = (equippedPet ? equippedPet.name : st.name) + (next ? ` · ${xp}/${next.min} XP` : ' · MAX');
         const fill = document.getElementById('pet-fill');
+        if (avatar) avatar.textContent = st.emoji;
+        if (nameEl) nameEl.textContent = st.name + (next ? ` · ${xp}/${next.min} XP` : ' · MAX');
         if (fill) fill.style.width = next ? Math.min(100, ((xp - st.min) / (next.min - st.min)) * 100) + '%' : '100%';
         if (celebrate) {
             const w = document.getElementById('pet-widget');
@@ -453,102 +442,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (after > before && PET_STAGES[after]) {
             gemmaSpeak(`My ${PET_STAGES[after].name} evolved!`, { duration: 4000 });
         }
-    }
-
-    // ---- Coins & eggs: earned by typing, spent on mystery pet eggs ----
-    function coinsGet() { try { return parseInt(localStorage.getItem('typing.coins') || '0', 10) || 0; } catch (e) { return 0; } }
-    function coinsSet(n) { try { localStorage.setItem('typing.coins', String(Math.max(0, Math.round(n)))); } catch (e) {} }
-    function coinsAdd(n) {
-        // Coins may ONLY be earned by typing practice — this is the single gate
-        // through which every earning path flows (keystrokes, lesson/test/pass bonuses).
-        if (!isTypingEarn(n)) return;
-        coinsSet(coinsGet() + n); coinsBadgeRender();
-    }
-    function isTypingEarn(n) {
-        if (typeof n !== 'number' || !isFinite(n) || n <= 0) return false;
-        if (typeof state === 'undefined') return false;
-        // A typing practice session must be running (or just finished).
-        return !!(state.isTestRunning || state.justFinished);
-    }
-
-    // --- Live earnings: coins accrue keystroke-by-keystroke while typing ---
-    let liveSessionCoins = 0;
-    let liveFloatTimer = null;
-    function liveHudEl() { return document.getElementById('coin-hud'); }
-    function liveHudSet() {
-        const hud = liveHudEl();
-        if (!hud) return;
-        const cnt = document.getElementById('coin-hud-count');
-        if (cnt) cnt.textContent = '+' + liveSessionCoins;
-    }
-    function liveHudShow(show) {
-        const hud = liveHudEl();
-        if (hud) hud.classList.toggle('hidden', !show);
-    }
-    function liveCoinPop() {
-        const hud = liveHudEl();
-        if (!hud) return;
-        hud.classList.remove('pop');
-        void hud.offsetWidth; // restart animation
-        hud.classList.add('pop');
-    }
-    function liveCoinFly(x, y) {
-        try {
-            const el = document.createElement('div');
-            el.className = 'coin-fly';
-            el.textContent = '+1';
-            el.style.left = (x + (Math.random() * 24 - 12)) + 'px';
-            el.style.top = (y - 14) + 'px';
-            document.body.appendChild(el);
-            setTimeout(() => el.remove(), 850);
-        } catch (e) {}
-    }
-    // Called for every CORRECT keystroke: pay 1 coin immediately.
-    function liveEarnKeystroke(ev) {
-        liveSessionCoins += 1;
-        coinsAdd(1);
-        liveHudSet();
-        liveCoinPop();
-        if (liveHudEl() && !liveHudEl().classList.contains('hidden')) {
-            liveCoinFly(ev && ev.clientX ? ev.clientX : window.innerWidth - 80,
-                        ev && ev.clientY ? ev.clientY : 40);
-        }
-    }
-    function liveSessionReset() { liveSessionCoins = 0; liveHudSet(); }
-    function coinsBadgeRender() {
-        const el = document.getElementById('home-coin-badge');
-        if (el) el.innerHTML = `<i class="fas fa-coins"></i> ${coinsGet()}`;
-    }
-    const EGGS = [
-        { id: 'common', name: 'Common Egg', emoji: '\u{1F95A}', cost: 30, tiers: ['common', 'common', 'rare'], blurb: 'Mostly common pets' },
-        { id: 'rare', name: 'Rare Egg', emoji: '\u{1F95A}', cost: 80, tiers: ['rare', 'rare', 'legendary'], blurb: 'Great odds of rare' },
-        { id: 'golden', name: 'Golden Egg', emoji: '\u{1F95A}', cost: 200, tiers: ['legendary', 'legendary', 'rare'], blurb: 'A guaranteed legend!' },
-    ];
-    function eggsHatch(eggId) {
-        const egg = EGGS.find(e => e.id === eggId);
-        if (!egg) return null;
-        const coins = coinsGet();
-        if (coins < egg.cost) { showToast(`Need ${egg.cost - coins} more coins for a ${egg.name}!`, 'error'); return null; }
-        coinsSet(coins - egg.cost);
-        const unlocked = petsUnlocked();
-        // Pick a rarity, then a pet of that rarity not already owned; if all owned, duplicate -> coin refund.
-        const rar = egg.tiers[Math.floor(Math.random() * egg.tiers.length)];
-        const pool = PETS.filter(p => p.rar === rar && unlocked.indexOf(p.name) === -1);
-        let result = null;
-        if (pool.length) {
-            const pet = pool[Math.floor(Math.random() * pool.length)];
-            unlocked.push(pet.name);
-            petsSaveUnlocked(unlocked);
-            if (!petsEquipped()) petsEquip(pet.name);
-            result = { type: 'pet', pet };
-        } else {
-            // All pets of this rarity owned: refund + bonus
-            const refund = rar === 'legendary' ? 100 : rar === 'rare' ? 40 : 15;
-            coinsSet(coinsGet() + refund);
-            result = { type: 'dupe', rar, refund };
-        }
-        coinsBadgeRender();
-        return result;
     }
 
     function updateComboDisplay() {
@@ -663,45 +556,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function showResults() {
-        try { liveHudShow(false); } catch (e) {}
         const lesson = state.activeLesson || lessons[state.currentLessonIndex];
         if (!lesson) return;
         const finalWpm = parseInt(wpmEl.textContent);
         const finalAcc = parseInt(accuracyEl.textContent);
-        // ---- Typing test flow: save history, show test-specific summary ----
-        if (testState && lesson.isTest) {
-            const kind = testState.kind;
-            testHistorySave({
-                kind: kind,
-                duration: testState.duration || 0,
-                pages: testState.pages || 0,
-                row: testState.row || '',
-                wpm: finalWpm,
-                acc: finalAcc,
-                at: new Date().toISOString(),
-            });
-            const target = { wpm: lesson.targetWpm || testTargetWpm(), acc: lesson.targetAcc || 92 };
-            const beat = finalWpm >= target.wpm && finalAcc >= target.acc;
-            if (resultsTitleEl) {
-                resultsTitleEl.textContent = beat ? 'Test Passed! 🎉' : 'Test Complete! 📝';
-                resultsTitleEl.classList.toggle('fail-title', !beat);
-            }
-            resultsSummaryEl.innerHTML = `Your Speed: <b>${finalWpm} WPM</b> | Your Accuracy: <b>${finalAcc}%</b> (Target: ${target.wpm} WPM @ ${target.acc}%)`;
-            resultsMessageEl.className = beat ? 'pass' : '';
-            const best = testBest(kind);
-            resultsMessageEl.textContent = beat
-                ? (finalWpm >= best ? '🏆 New personal best for this test type!' : 'Great run! Your best here is ' + best + ' WPM.')
-                : (finalWpm >= best ? 'Solid test! Push a little harder to beat the target.' : 'Your best here is ' + best + ' WPM — keep practicing!');
-            if (beat) { petAddXp(20); coinsAdd(15); buddyCelebrate(); playSuccessSound(); }
-            else { petAddXp(5); }
-            testState = null;
-            nextLessonBtn.classList.add('hidden');
-            const pill = document.getElementById('test-timer-pill');
-            if (pill) pill.classList.add('hidden');
-            resultsModal.classList.remove('hidden');
-            recordSession(finalWpm, finalAcc, beat);
-            return;
-        }
         // Title reflects the ACTUAL outcome — no more "Mission Complete" on a fail.
         if (resultsTitleEl) {
             const eff0 = effectiveTargets(lesson);
@@ -731,22 +589,11 @@ document.addEventListener('DOMContentLoaded', () => {
             tryHardBtn.classList.toggle('hidden', !canSuggestHard);
         }
         if (!lesson.pit) petAddXp(passed ? (stars >= 3 ? 60 : stars === 2 ? 40 : 25) : 5);
-        if (passed) {
-            let gain = lesson.isChallenge ? (stars >= 3 ? 40 : 25) : (stars >= 3 ? 30 : stars === 2 ? 20 : 12);
-            if (typeof boostActive === 'function' && boostActive()) {
-                gain *= 2;
-                try { boostConsume(); } catch (e) {}
-                showToast('⚡ 2x coin boost applied!', 'success');
-            }
-            coinsAdd(gain);
-        }
         if (lesson.isChallenge && lesson.pit) {
             const won = pitState.lives > 0;
             if (won) { pitWin(); }
             else { resultsMessageEl.textContent = `You fell into the pit after ${pitState.crossings} crossings. The bridge was there — watch those letters!`; resultsMessageEl.className = 'fail'; }
             petAddXp(won ? 50 : 5);
-            if (won) coinsAdd(35);
-            try { petsCheckNew(); } catch (e) {}
             nextLessonBtn.classList.add('hidden');
         } else if (lesson.isChallenge) {
             nextLessonBtn.classList.add('hidden');
@@ -774,9 +621,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? "You've learned every key group — amazing work! 🎓 You finished the course!"
                     : "Great job! Ready for the next keys?";
                 resultsMessageEl.className = 'pass';
-                // Offer to continue to the next step (was: hidden, leaving only Try Again)
-                nextLessonBtn.textContent = isLast ? "Finish 🎓" : "Next Step ➡";
-                nextLessonBtn.classList.remove('hidden');
+                nextLessonBtn.classList.add('hidden');
             } else {
                 resultsMessageEl.textContent = `Target was ${eff.wpm} WPM @ ${eff.acc}%. Let's try this step again!`;
                 resultsMessageEl.className = 'fail';
@@ -802,429 +647,6 @@ document.addEventListener('DOMContentLoaded', () => {
         endRace();
         resultsModal.classList.remove('hidden');
         recordSession(finalWpm, finalAcc, passed);
-    }
-
-    // ============ Typing Tests (timed / page / 10-key) — typing.com style ============
-    const TEST_WORDS = [
-        'the','of','and','a','to','in','is','you','that','it','he','was','for','on','are',
-        'as','with','his','they','I','at','be','this','have','from','or','one','had','by',
-        'word','but','not','what','all','were','we','when','your','can','said','there','use',
-        'an','each','which','she','do','how','their','if','will','up','other','about','out',
-        'many','then','them','these','so','some','her','make','like','him','into','time','has',
-        'look','two','more','write','go','see','number','way','could','people','my','than',
-        'first','water','been','call','who','oil','now','find','long','down','day','did','get',
-        'come','made','may','part','over','new','sound','take','only','little','work','know',
-        'place','year','live','me','back','give','most','very','after','thing','just','name',
-        'good','sentence','man','think','say','great','where','help','through','much','before',
-        'line','right','too','mean','old','any','same','tell','boy','follow','came','want','show',
-        'also','around','form','three','small','set','put','end','does','another','well','large',
-        'big','even','such','turn','cause','run','four','keep','start','might','story','far','sea',
-        'draw','left','late','walk','while','press','close','night','real','life','few','north',
-        'tree','cross','since','hard','begin','eye','light','thought','went','without','however',
-        'rhythm','strength','length','squirrel','sixth','twelfth','almost','certain','caught',
-        'bought','thought','through','tough','enough','graph','phrase','rough','smooth','dough',
-        'lieutenant','necessary','occurrence','perseverance','maintenance','independent','rhythm',
-        'experience','difference','opportunity','immediately','particularly','significance',
-        'recommend','committee','successful','accessible','vulnerable','conscientious',
-        'bewildered','juxtapose','fluorescent','mysterious','chameleon','cryptography',
-        'bureaucracy','pronunciation','surveillance','lieutenant','Wednesday','February',
-        'kernel','syntax','variable','recursive','polymorphic','asynchronous',
-        'quintessential','ephemeral','eloquent','surreptitious','obsequious',
-        'pneumonoultramicrocosmic','antidisestablishmentarianism','floccinaucinihilipilification'
-    ];
-    const KEY_ROWS_TEST = {
-        '1': 'qwertyuiop', '2': 'asdfghjkl', '3': 'zxcvbnm'
-    };
-
-    function testRandomWords(count) {
-        const out = [];
-        for (let i = 0; i < count; i++) out.push(TEST_WORDS[Math.floor(Math.random() * TEST_WORDS.length)]);
-        return out.join(' ');
-    }
-
-    function testGenerateText(kind, size) {
-        if (kind === 'tenkey') {
-            const rows = KEY_ROWS_TEST[size] || KEY_ROWS_TEST['2'];
-            const parts = [];
-            const n = 22 + Math.floor(Math.random() * 10);
-            for (let i = 0; i < n; i++) {
-                // Random run of row letters, sometimes uppercase.
-                let run = '';
-                const len = 3 + Math.floor(Math.random() * 5);
-                for (let j = 0; j < len; j++) {
-                    const ch = rows[Math.floor(Math.random() * rows.length)];
-                    run += (Math.random() < 0.2) ? ch.toUpperCase() : ch;
-                }
-                parts.push(run);
-            }
-            return parts.join(' ');
-        }
-        // Timed / page tests: mix plain hard words with numbers, punctuation
-        // and casing traps so speed alone isn't enough.
-        const words = [];
-        const count = Math.max(120, Math.round(size));
-        for (let i = 0; i < count; i++) {
-            const r = Math.random();
-            if (r < 0.12) {
-                // A number token, sometimes long.
-                const d = 2 + Math.floor(Math.random() * 6);
-                let num = '';
-                for (let j = 0; j < d; j++) num += Math.floor(Math.random() * 10);
-                words.push(num);
-            } else if (r < 0.2) {
-                // Date-ish token: 2026/03/14 or 9:41
-                words.push((Math.random() < 0.5 ? '20' : '19') + (20 + Math.floor(Math.random() * 10)) + '/' + (1 + Math.floor(Math.random() * 12)) + '/' + (1 + Math.floor(Math.random() * 28)));
-            } else if (r < 0.28) {
-                // Mixed-case trap word.
-                const w = TEST_WORDS[Math.floor(Math.random() * TEST_WORDS.length)];
-                let t = '';
-                for (const c of w) t += (Math.random() < 0.4) ? c.toUpperCase() : c;
-                words.push(t);
-            } else if (r < 0.34) {
-                // Punctuation-heavy word.
-                const w = TEST_WORDS[Math.floor(Math.random() * TEST_WORDS.length)];
-                words.push(w + ['?', '!', ';', ',', '...', '--'] [Math.floor(Math.random() * 6)]);
-            } else if (r < 0.38) {
-                // Two-word run joined by slash/ampersand.
-                const a = TEST_WORDS[Math.floor(Math.random() * TEST_WORDS.length)];
-                const b = TEST_WORDS[Math.floor(Math.random() * TEST_WORDS.length)];
-                words.push(a + (Math.random() < 0.5 ? '/' : '&') + b);
-            } else {
-                words.push(TEST_WORDS[Math.floor(Math.random() * TEST_WORDS.length)]);
-            }
-        }
-        return words.join(' ');
-    }
-
-    function testHistory() {
-        try { return JSON.parse(localStorage.getItem('typing.tests.history') || '[]'); }
-        catch (e) { return []; }
-    }
-    function testHistorySave(entry) {
-        try {
-            const h = testHistory();
-            h.unshift(entry);
-            localStorage.setItem('typing.tests.history', JSON.stringify(h.slice(0, 60)));
-        } catch (e) {}
-    }
-    function testBest(kind) {
-        return testHistory().reduce((m, e) => (e.kind === kind && e.wpm > (m || 0)) ? e.wpm : m, 0) || 0;
-    }
-
-    // ---- Active test state ----
-    let testState = null; // { kind, duration, pages, page, wordCount, timer, remaining, finished }
-    let lastTestParams = null; // params of the most recent test, for restart-after-result
-
-    // ----- Shared stats helpers (used by tests & progress pages) -----
-    const TREE_LEVELS = ['Sapling', 'Typing Tree', 'Blooming Tree', 'Fruitful Tree', 'Jungle Master'];
-    function treeLevelFor(xp) {
-        let lvl = 0;
-        while (lvl < TREE_LEVELS.length - 1 && xp >= (lvl + 1) * 100) lvl++;
-        return lvl;
-    }
-    function homeTotalXp() {
-        try {
-            const steps = JSON.parse(localStorage.getItem('typing.learn') || '[]').length;
-            const p = JSON.parse(localStorage.getItem('typing.progress.' + (currentUserId() || 'guest')) || '{}');
-            const missions = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && k !== '-2' && e.passed).length;
-            return steps * 60 + missions * 100 + (p.total_sessions || 0) * 10;
-        } catch (e) { return 0; }
-    }
-    function homeStats() {
-        try {
-            const p = JSON.parse(localStorage.getItem('typing.progress.' + (currentUserId() || 'guest')) || '{}');
-            return p;
-        } catch (e) { return {}; }
-    }
-    function fmtMinutes(sec) {
-        const m = Math.round((sec || 0) / 60);
-        if (m < 60) return m + 'm';
-        return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
-    }
-
-    function testTargetWpm() {
-        const p = homeStats();
-        const best = p.best_wpm || 0;
-        // Way above your best — tests are meant to hurt.
-        return Math.max(20, Math.round(best * 1.5 + 8));
-    }
-
-    function startTypingTest(kind, opts) {
-        opts = opts || {};
-        hideRace();
-        testState = {
-            kind: kind,
-            duration: opts.duration || 0,          // seconds, 0 = unlimited
-            pages: opts.pages || 1,
-            page: 1,
-            wordCount: opts.wordCount || 0,
-            remaining: opts.duration || 0,
-            timer: null,
-            finished: false,
-            row: opts.row || '',
-            rowLabel: opts.rowLabel || '',
-        };
-        const title = opts.title || testTitle(kind, opts);
-        lastTestParams = opts;
-        const target = testTargetWpm();
-        const accTarget = 97;
-        state.activeLesson = {
-            title: title,
-            targetWpm: target,
-            targetAcc: accTarget,
-            isChallenge: false,
-            isTest: true,
-            testKind: kind,
-        };
-        state.currentLessonIndex = -2; // sentinel: test result, never recorded as mission progress
-        lessonTitleEl.textContent = title;
-        lessonTargetsEl.innerHTML = `Target: <b>${target} WPM</b> | <b>${accTarget}% ACC</b>` +
-            (kind === 'timed' ? ` · <span id="test-inline-timer">${fmtTestTime(testState.remaining)}</span>` : '') +
-            (kind === 'page' ? ` · Page <span id="test-page-num">1</span>/${opts.pages}` : '');
-        inputFieldEl.classList.remove('hidden');
-        inputFieldEl.value = '';
-        inputFieldEl.focus();
-        if (restartBtn) restartBtn.textContent = 'Restart Test';
-        resultsModal.classList.add('hidden');
-        // First text page.
-        loadTestText(true);
-        if (kind === 'timed') startTestTimer();
-        showTestTimerPill();
-        updateProgressPie(0);
-        if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
-    }
-
-    function testTitle(kind, opts) {
-        if (kind === 'timed') return (opts.duration / 60) + ':00 Test';
-        if (kind === 'page') return opts.pages + ' Page Test';
-        return '10 Key Test — ' + (opts.rowLabel ? opts.rowLabel + ' row' : 'middle row');
-    }
-
-    function loadTestText(reset) {
-        if (!testState) return;
-        const ts = testState;
-        let text;
-        if (ts.kind === 'timed' || ts.kind === 'page') {
-            text = testGenerateText('page', 220);
-        } else {
-            text = testGenerateText('tenkey', ts.wordCount);
-        }
-        state.text = text;
-        state.input = '';
-        state.startTime = null;
-        state.isTestRunning = false;
-        sessionStartMs = null;
-        comboCount = 0; prevInputLen = 0;
-        if (comboDisplayEl) comboDisplayEl.classList.add('hidden');
-        lastWpmMilestone = 0; accWarned = false;
-        wpmEl.textContent = '0';
-        accuracyEl.textContent = '100';
-        inputFieldEl.value = '';
-        renderText();
-        if (!reset && ts.kind === 'page') {
-            const el = document.getElementById('test-page-num');
-            if (el) el.textContent = String(ts.page);
-        }
-    }
-
-    function fmtTestTime(sec) {
-        sec = Math.max(0, sec);
-        const m = Math.floor(sec / 60), s = sec % 60;
-        return m + ':' + String(s).padStart(2, '0');
-    }
-
-    function showTestTimerPill() {
-        let pill = document.getElementById('test-timer-pill');
-        if (!pill) {
-            pill = document.createElement('div');
-            pill.id = 'test-timer-pill';
-            document.body.appendChild(pill);
-        }
-        if (testState && testState.kind === 'timed') {
-            pill.classList.remove('hidden');
-            pill.innerHTML = '<i class="fas fa-stopwatch"></i> <span id="test-timer-val">' + fmtTestTime(testState.remaining) + '</span>';
-        } else {
-            pill.classList.add('hidden');
-        }
-    }
-
-    function startTestTimer() {
-        stopTestTimer();
-        if (!testState || testState.kind !== 'timed') return;
-        testState.timer = setInterval(() => {
-            if (!testState) return;
-            testState.remaining--;
-            const el = document.getElementById('test-timer-val');
-            if (el) el.textContent = fmtTestTime(testState.remaining);
-            const inline = document.getElementById('test-inline-timer');
-            if (inline) inline.textContent = fmtTestTime(testState.remaining);
-            if (testState.remaining <= 0) {
-                stopTestTimer();
-                finishTest();
-            } else if (testState.remaining === 10) {
-                playFailSound(); // gentle urgency beep at 10s
-            }
-        }, 1000);
-    }
-
-    function stopTestTimer() {
-        if (testState && testState.timer) { clearInterval(testState.timer); testState.timer = null; }
-    }
-
-    function finishTest() {
-        if (!testState || testState.finished) return;
-        testState.finished = true;
-        stopTestTimer();
-        state.isTestRunning = false;
-        // Compute final stats from the text typed so far.
-        const typed = state.input;
-        const elapsedMin = (testState.kind === 'timed' && testState.duration)
-            ? testState.duration / 60
-            : (sessionStartMs ? Math.max(0.05, (Date.now() - sessionStartMs) / 60000) : 0.05);
-        const correct = typed.split('').filter((c, i) => c === state.text[i]).length;
-        const wpm = Math.round((correct / 5) / elapsedMin);
-        const errors = typed.split('').filter((c, i) => c !== state.text[i]).length;
-        const acc = typed.length > 0 ? Math.round(((typed.length - errors) / typed.length) * 100) : 0;
-        wpmEl.textContent = wpm;
-        accuracyEl.textContent = acc;
-        inputFieldEl.blur();
-        showResults();
-    }
-
-    // ---- Tests page rendering ----
-    function renderTestsPage() {
-        const box = document.getElementById('home-tests-page');
-        if (!box) return;
-        const hist = testHistory();
-        const recent = hist.slice(0, 5);
-        const bestTimed = testBest('timed'), bestPage = testBest('page'), bestKey = testBest('tenkey');
-        const fmtTs = iso => { try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } };
-
-        const timedCard = (dur, label) => `
-            <div class="tt-row">
-                <span class="tt-label">${label}</span>
-                <button class="tt-start" data-test="timed" data-dur="${dur}"><i class="fas fa-play"></i> Start Test</button>
-            </div>`;
-        const pageCard = (pages) => `
-            <div class="tt-row">
-                <span class="tt-label">${pages} Page Test</span>
-                <button class="tt-start" data-test="page" data-pages="${pages}"><i class="fas fa-play"></i> Start Test</button>
-            </div>`;
-        const keyCard = (row, label) => `
-            <div class="tt-row">
-                <span class="tt-label">${label}</span>
-                <button class="tt-start" data-test="tenkey" data-row="${row}"><i class="fas fa-play"></i> Start Test</button>
-            </div>`;
-
-        box.innerHTML = `
-        <div class="tt-wrap">
-            <div class="tt-list">
-                <div class="tt-section">Timed Tests</div>
-                <div class="tt-card">
-                    ${timedCard(120, '2:00 Test')}
-                    ${timedCard(180, '3:00 Test')}
-                    ${timedCard(300, '5:00 Test')}
-                </div>
-                <div class="tt-section">Page Tests</div>
-                <div class="tt-card">
-                    ${pageCard(1)}
-                    ${pageCard(2)}
-                    ${pageCard(3)}
-                </div>
-                <div class="tt-section">10 Key Tests</div>
-                <div class="tt-card">
-                    ${keyCard('2', 'Home Row (ASDF JKL;)')}
-                    ${keyCard('1', 'Top Row (QWERTYUIOP)')}
-                    ${keyCard('3', 'Bottom Row (ZXCVBNM)')}
-                </div>
-                <div class="tt-section">Recent Test Results</div>
-                <div class="tt-card tt-recent">
-                    ${recent.length ? recent.map(e => `
-                        <div class="tt-recent-row">
-                            <span class="tt-recent-kind">${e.kind === 'timed' ? '⏱' + (e.duration / 60) + ':00' : e.kind === 'page' ? '📄 ' + e.pages + 'pg' : '🎹 ' + (e.rowLabel || '')}</span>
-                            <span class="tt-recent-val">${e.wpm} WPM · ${e.acc}%</span>
-                            <span class="tt-recent-date">${fmtTs(e.at)}</span>
-                        </div>`).join('') : '<div class="tt-recent-empty">No tests yet — take your first test above!</div>'}
-                </div>
-            </div>
-            <div class="tt-side">
-                <div class="tt-side-card">
-                    <div class="tt-side-title">Your Test Stats</div>
-                    <div class="tt-stat-row"><span>⏱ Best timed test</span><b>${bestTimed || '—'} WPM</b></div>
-                    <div class="tt-stat-row"><span>📄 Best page test</span><b>${bestPage || '—'} WPM</b></div>
-                    <div class="tt-stat-row"><span>🎹 Best 10-key test</span><b>${bestKey || '—'} WPM</b></div>
-                </div>
-                <div class="tt-side-card tt-tip">
-                    <div class="tt-side-title">💡 Test Tip</div>
-                    <p>Tests measure raw speed on brand-new text — no memorizing! Aim for steady rhythm; panic typing costs accuracy points. Your target is set just above your best lesson speed.</p>
-                </div>
-                <canvas id="tt-chart" width="320" height="160"></canvas>
-            </div>
-        </div>`;
-
-        // Wire the start buttons.
-        box.querySelectorAll('.tt-start').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const kind = btn.dataset.test;
-                if (kind === 'timed') {
-                    const dur = parseInt(btn.dataset.dur, 10);
-                    startTypingTest('timed', { duration: dur });
-                } else if (kind === 'page') {
-                    const pages = parseInt(btn.dataset.pages, 10);
-                    startTypingTest('page', { pages: pages });
-                } else {
-                    const row = btn.dataset.row;
-                    startTypingTest('tenkey', {
-                        wordCount: row === '1' ? 60 : 55,
-                        row: row === '1' ? 'top row' : row === '2' ? 'home row' : 'bottom row',
-                        rowLabel: row === '1' ? 'top' : row === '2' ? 'home' : 'bottom',
-                    });
-                }
-            });
-        });
-
-        // Mini sparkline of recent WPM.
-        drawTestChart(hist);
-    }
-
-    function drawTestChart(hist) {
-        const c = document.getElementById('tt-chart');
-        if (!c || !c.getContext) return;
-        const ctx = c.getContext('2d');
-        const W = c.width, H = c.height;
-        ctx.clearRect(0, 0, W, H);
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, W, H);
-        ctx.strokeStyle = '#dfe6ec';
-        ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
-        const pts = hist.slice(0, 8).reverse();
-        if (pts.length < 2) {
-            ctx.fillStyle = '#8a97a3';
-            ctx.font = '13px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('Take a few tests to see your WPM trend', W / 2, H / 2);
-            return;
-        }
-        const max = Math.max(...pts.map(p => p.wpm), 10) * 1.15;
-        ctx.strokeStyle = '#29a3dd';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        pts.forEach((p, i) => {
-            const x = 14 + i * ((W - 28) / (pts.length - 1));
-            const y = H - 16 - ((p.wpm / max) * (H - 32));
-            i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-        ctx.fillStyle = '#29a3dd';
-        pts.forEach((p, i) => {
-            const x = 14 + i * ((W - 28) / (pts.length - 1));
-            const y = H - 16 - ((p.wpm / max) * (H - 32));
-            ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
-        });
-        ctx.fillStyle = '#5b6b7a';
-        ctx.font = '11px sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText('WPM trend (last ' + pts.length + ' tests)', 14, 16);
     }
 
     // ============ v2: progress persistence (SQLite backend, localStorage fallback) ============
@@ -1392,10 +814,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ---- Difficulty picker: scales mission targets ----
     const DIFFICULTY = {
-        easy:    { wpm: 0.6,  acc: -6 },
-        normal:  { wpm: 1.0,  acc: 0 },
-        hard:    { wpm: 2.0,  acc: 5 },
-        extreme: { wpm: 4.0,  acc: 15 },
+        easy:   { wpm: 0.6,  acc: -6 },
+        normal: { wpm: 1.0,  acc: 0 },
+        hard:   { wpm: 1.6,  acc: 3 },
     };
 
     // Easy mode swaps in short, gentle passages. Each mission has a POOL of
@@ -1512,52 +933,6 @@ document.addEventListener('DOMContentLoaded', () => {
         ["123 456;", "call 555;", "#42 and $18.75;", "9:30 AM; 2026; 1-2-3"],
         ["the quick brown fox;", "the lazy dog jumps;", "pack my box;", "how vexingly quick!"],
     ];
-
-    // Extreme mode's own passages: symbols, digits, case flips, and tongue
-    // twisters all at once — built to break casual typists.
-    const BRUTAL_TEXT = {
-        1: [
-            `q!w@e#r$ t%y^u&i*o(p) z-X_c+v ;l:[{a}]s}\"d'<f,>?g~`+"`"+`h |\\/;`,
-            `12:34 ~9!8 @7#6 $5%4 ^3&2 *1(p0 ;lkjh [{gf}ds \"aq\" '<ze' >xc? vb~nm ,mko`,
-            `A1b2C3d4E5f6G7h8! @#$%^&*()QWERTYuiop[] ZXCVBNM,./;'\\|`+"`"+`~ 9+8=7-6*5/4^3%2#`,
-        ],
-        2: [
-            `The 47 q*(u)ant|zoph0nes' J!ne--BonDS mAxIMs (2,718) \"nEvEr tUsSeL\" @ 11:59:59 PM?`,
-            `WhAt A BoTtLe! He LAUGHED, \"n0 wAy,\" she rEpLiEd; thE 5% dIsCoUnT exPiReS 03/31/2026!!`,
-            `JumP! 3x \"quIcK br0wn f0x\" + 7x \"sLoW gReY tUrTlE\" = ?? (r3f: #A-42, p.1337)`,
-        ],
-        3: [
-            `ThE DiS-c0n-nEc-Ted PhILoSoPhErS' \" r3-FoRmS\" (12) wEaVeD uN-eX-pEc-tEd LyR-IsMs @ 92.7%`,
-            `quInCeS's rAn-D0mLy ChOp-StIcKeD \"ex-quI-siTe\" jUkE-b0xEs; thE 0.9% rEfUnD rUleS!!`,
-            `My-StErY FrIeNdS' \" D1s-Ney-ey\" r3-cOrRs dIdN't sYmPaTh!Ze tH3 \"un-BE-l1eVaBlE\" eNdInG?`,
-        ],
-        4: [
-            `CmD>c:\\\\Users\\\\dave\\\\typing --v2.3|\"0.99\"<<3.14&&exit(1)//#pragma 10101010|0b1111`,
-            `e=m*c^2; f(x)=SUM(n=0..INF) x^n/n! ; integral(0,1) e^(-x^2)dx=sqrt(pi)/2 ; log2(1024)=10 ; 7!=5040 ; pi=3.14159`,
-            `git commit -m \"fix(bug#404)\" && npm run test -- --watch|tee log.txt; sudo !!  # 0xDEADBEEF`,
-        ],
-        5: [
-            `The 137-jazzy-vexed-fox's f-l-e-tre waltz (\"SI, SENOR!\") juxTaPoSeS gamma=0.5772 & delta3_21=9378.`,
-            `Wh1l3 (cafe != cafe) { naive++; resume-- }; // the 5% chou-zhe wo bu zh-dao \"un\" da! 0x2F`,
-            `Q3& \"ole!\" para8.5 \"uber-faux\" 60/40 split ~0.618 - the o-decimal 3.14159... phi=(1+sqrt(5))/2 ~1.6180`,
-        ],
-        6: [
-            `INVOICE #0042-BC: 17.5kg @ $94.13/kg, 8.75% VAT, due 2026-03-31T23:59:59Z, ref AC-77391-E.`,
-            `Flight BA2491, seat 14A, gate T5-B, boards 06:45 local (UTC-05:00); call +44 20 7946 0123.`,
-            `Rx: 42 tabs q6h x3d, then prn; refill #2 of 5; DOB 11/07/1984; MRN 00-7734-2A; tel 555-0198.`,
-        ],
-        7: [
-            `She whispered, \"It's not 'its'—it's 'it's'!\" \"No, ITS!\" he growled. \"Both of yOu are...\"`,
-            `\"Wait—whose? Who's? You're YOU'RE...\" she gasped. \"Effect? Affect? BOTH, apparently!!\"—7(3)`,
-            `The quote's \"nested\" apostrophes' —em dashes— ...ellipses... (parentheses); [brackets] {braces}`,
-        ],
-        8: [
-            `The 0.9%-obscure, ex-qui-si-te (1847) \"phleg-matic\" juxTaPoSiTiOn—\"un-be-lie-va-ble\"—bewil-dcred 137 critics; \"SI!\" they cried. (Ref: #X-42, p.3, l.19)`,
-            `CmD> run --hard \"quIcK|sLoW\" && verify(0xDEADBEEF==3735928559) || echo \"Ooo!\" ; sleep(3.14159); exit 0 # 01010101|pi=3.14|sqrt(2)=1.41421356`,
-            `Wh1l3 (trUe) { Cafe=\"naive\"; resume++; Uber=\"faux\"; } // 0% certainty: the 7 waltz-ing jive-B0x (v2.3) crAsHeS @ line 4,291!`,
-        ],
-    };
-
     const LEARN_HARD = [
         ["adjacent jinxed; gazed blazed; the vixen deftly taxed quartz;",
          "flags and jazz; waxed lax dazed fjords;", "sadness; gaffs; jazz band; dazzling fax;"],
@@ -1616,10 +991,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 const pool = LEARN_HARD[step];
                 return pool ? pickPassage(pool, 'learnhard' + step) : lesson.text;
             }
-            if (difficulty === "extreme") {
-                const pool = BRUTAL_TEXT[step + 1] || BRUTAL_TEXT[8];
-                return pool ? pickPassage(pool, 'learnbrutal' + step) : lesson.text;
-            }
             return lesson.text;
         }
         const missionNo = (typeof index === "number" && index >= 0 && index < 8) ? index + 1 : 0;
@@ -1630,14 +1001,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const pool = EASY_TEXT[missionNo];
             return pool ? pickPassage(pool, 'easy' + missionNo) : simplifyText(lesson.text);
         }
-        if (difficulty === "hard" || difficulty === "extreme") {
+        if (difficulty === "hard") {
             if (!missionNo) return lesson.text;
-            const pool = difficulty === "extreme" ? (BRUTAL_TEXT[missionNo] || BRUTAL_TEXT[8]) : HARD_TEXT[missionNo];
-            return pool ? pickPassage(pool, difficulty + missionNo) : lesson.text;
+            const pool = HARD_TEXT[missionNo];
+            return pool ? pickPassage(pool, 'hard' + missionNo) : lesson.text;
         }
         return lesson.text;
     }
-    let difficulty = 'hard';
+    let difficulty = 'normal';
     try { difficulty = localStorage.getItem('typing.difficulty') || 'normal'; } catch (e) {}
     if (!DIFFICULTY[difficulty]) difficulty = 'normal';
     function effectiveTargets(lesson) {
@@ -1662,13 +1033,13 @@ document.addEventListener('DOMContentLoaded', () => {
             // difficulty's text pool and targets — no page reload needed.
             startLesson(lesson);
         }
-        const line = diff === 'extreme' ? 'EXTREME mode! 4x speed, near-perfect accuracy. Good luck. 💀' : diff === 'hard' ? 'Hard mode! Roar some speed! 🔥' : diff === 'easy' ? 'Easy does it. 🌱' : "Let's type! 🌿";
+        const line = diff === 'hard' ? 'Hard mode! Roar some speed! 🔥' : diff === 'easy' ? 'Easy does it. 🌱' : "Let's type! 🌿";
         buddySay(line, 2500);
     }
 
     function renderProgress(p) {
         if (!p) return;
-        const passedCount = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && k !== '-2' && e.passed).length;
+        const passedCount = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && e.passed).length;
         pwStreak.textContent = `${p.streak_days || 0}d`;
         pwBest.textContent = p.best_wpm ? `${p.best_wpm} WPM` : '—';
         pwPassed.textContent = `${passedCount}/${lessons.length}`;
@@ -1885,7 +1256,7 @@ document.addEventListener('DOMContentLoaded', () => {
         { id: 'challenge', emoji: '🏆', name: 'Fearless', desc: 'Beat a Tom challenge', test: () => challengesWon >= 1 },
     ];
     function countPassed(p) {
-        return Object.entries((p && p.per_lesson) || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && k !== '-2' && e.passed).length;
+        return Object.entries((p && p.per_lesson) || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && e.passed).length;
     }
     function getBadges() { try { return JSON.parse(localStorage.getItem('typing.badges')) || []; } catch (e) { return []; } }
     function checkBadges(progress) {
@@ -2539,17 +1910,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // (state.currentLessonIndex is stale there), otherwise replay the mission.
     function retryCurrentLesson() {
         const al = state.activeLesson;
-        if (al && al.isTest) {
-            const p = lastTestParams || {};
-            startTypingTest(p.kind || 'page', p);
-            return;
-        }
         if (al && al.isLearn) loadLearnStep(al.learnStep);
         else loadLesson(state.currentLessonIndex);
     }
     restartBtn.addEventListener('click', () => {
         const al = state.activeLesson;
-        if (al && al.isTest) { retryCurrentLesson(); return; }
         if (al && al.isLearn) { loadLearnStep(al.learnStep); return; }
         loadLesson(restartBtn.textContent === "Start Over" ? 0 : state.currentLessonIndex);
     });
@@ -2562,9 +1927,6 @@ document.addEventListener('DOMContentLoaded', () => {
     nextLessonBtn.addEventListener('click', () => {
         const al = state.activeLesson;
         if (al && al.isLearn) {
-            // Last curriculum step: the button says "Back to Home"
-            if (al.learnStep >= CURRICULUM.length - 1) {
-            }
             learnNext();
         } else {
             showMissionBriefing(state.currentLessonIndex + 1);
@@ -2949,7 +2311,6 @@ document.addEventListener('DOMContentLoaded', () => {
         gemmaSpeak(`${stage.name} says hi!`, { duration: 2500 });
     });
     petRender(false);
-
     // Session restore: a saved token keeps the user logged in across reloads.
     (async () => {
         let guestFlag = false;
@@ -2961,6 +2322,287 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         loadProgress();
     })();
+    // ======================================================================
+    // ===== Home screen (typing.com style lessons browser) =====
+    // ======================================================================
+    const homeScreen = document.getElementById('home-screen');
+    const gameContainerEl = document.querySelector('.container');
+
+    // Tree levels: name + XP threshold (levels grow as you pass missions/steps).
+    const TREE_LEVELS = ['Sapling', 'Typing Tree', 'Blooming Tree', 'Fruitful Tree', 'Jungle Master'];
+    function treeLevelFor(xp) {
+        let lvl = 0;
+        // ~100 XP per level keeps the tree moving at a kid-friendly pace.
+        while (lvl < TREE_LEVELS.length - 1 && xp >= (lvl + 1) * 100) lvl++;
+        return lvl;
+    }
+
+    function homeTotalXp() {
+        // XP = passed curriculum steps + passed missions + sessions bonus.
+        try {
+            const steps = JSON.parse(localStorage.getItem('typing.learn') || '[]').length;
+            const p = JSON.parse(localStorage.getItem('typing.progress.' + (currentUserId() || 'guest')) || '{}');
+            const missions = Object.entries(p.per_lesson || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && e.passed).length;
+            return steps * 60 + missions * 100 + (p.total_sessions || 0) * 10;
+        } catch (e) { return 0; }
+    }
+
+    function homeStats() {
+        try {
+            const p = JSON.parse(localStorage.getItem('typing.progress.' + (currentUserId() || 'guest')) || '{}');
+            return p;
+        } catch (e) { return {}; }
+    }
+
+    function fmtMinutes(sec) {
+        const m = Math.round((sec || 0) / 60);
+        if (m < 60) return m + 'm';
+        return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+    }
+
+    function renderHome() {
+        if (!homeScreen) return;
+        const p = homeStats();
+        const xp = homeTotalXp();
+        const lvl = treeLevelFor(xp);
+        const nextAt = (lvl + 1) * 100;
+        const pct = lvl >= TREE_LEVELS.length - 1 ? 100 : Math.round(((xp - lvl * 100) / 100) * 100);
+
+        document.getElementById('home-tree-label').textContent = `${TREE_LEVELS[lvl]} (${lvl + 1}/${TREE_LEVELS.length})`;
+        document.getElementById('home-progress-fill').style.width = pct + '%';
+        document.getElementById('home-progress-text').textContent =
+            lvl >= TREE_LEVELS.length - 1 ? 'Max level reached! 🎉' : `${nextAt - xp} xp to the next level`;
+
+        document.getElementById('hs-wpm').textContent = p.best_wpm || 0;
+        document.getElementById('hs-acc').textContent = p.best_accuracy || 100;
+        document.getElementById('hs-time').textContent = fmtMinutes(p.total_practice_seconds);
+        document.getElementById('home-streak-days').textContent = p.streak_days || 0;
+
+        // Daily goal ring (15 min target, live timer while typing).
+        updateDailyGoal();
+
+        // Sidebar: curriculum steps.
+        const sidebar = document.getElementById('home-sidebar');
+        sidebar.querySelectorAll('.home-lesson-item, .home-sub-h').forEach(el => el.remove());
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        // Insert after the first h3, preserving curriculum order.
+        const firstH3 = sidebar.querySelector('h3');
+        let anchor = firstH3 ? firstH3.nextSibling : null;
+        CURRICULUM.forEach((c, i) => {
+            const item = document.createElement('div');
+            item.className = 'home-lesson-item' + (done.includes(i) ? ' done' : '');
+            item.innerHTML = `<span>Learn the Keys ${i + 1}<span class="home-sub">${c.title}</span></span>
+                <span class="play-chip"><i class="fas ${done.includes(i) ? 'fa-check' : 'fa-play'}"></i></span>`;
+            item.addEventListener('click', () => startLearnFromHome(i));
+            sidebar.insertBefore(item, anchor);
+            anchor = item.nextSibling;
+        });
+
+        // Missions item click → mission map.
+        const missionsItem = document.getElementById('home-missions-item');
+        if (missionsItem && !missionsItem._wired) {
+            missionsItem._wired = true;
+            missionsItem.addEventListener('click', () => { renderMap(); document.getElementById('map-modal').classList.remove('hidden'); });
+        }
+
+        // Panel: unit progress + lesson cards for current tab.
+        renderHomePanel();
+        updateCertButton();
+    }
+
+    // ---- Unit certificate ----
+    // Splits the curriculum into units (like typing.com) and prints a
+    // certificate when the current unit is fully passed.
+    const UNIT_NAMES = ['Unit 1 — Getting Started', 'Unit 2 — Top & Bottom Rows', 'Unit 3 — Sentences & Numbers'];
+    function unitForStep(i) { return Math.floor(i / 5); }
+    function homeUnitName() {
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const firstUndone = CURRICULUM.findIndex((_, i) => !done.includes(i));
+        const u = firstUndone === -1 ? unitForStep(CURRICULUM.length - 1) : unitForStep(firstUndone);
+        return UNIT_NAMES[Math.min(u, UNIT_NAMES.length - 1)];
+    }
+    // ============ Progress report (printable) ============
+    function buildProgressReport() {
+        const p = homeStats();
+        const learned = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const per = p.per_lesson || {};
+        const xp = homeTotalXp();
+        const lvl = treeLevelFor(xp);
+        const passedMissions = lessons.map((L, i) => !!(per[String(i)] && per[String(i)].passed));
+        const passedCount = passedMissions.filter(Boolean).length;
+        const gamesBest = (() => {
+            try { return JSON.parse(localStorage.getItem('typing.games.best') || '{}'); } catch (e) { return {}; }
+        })();
+        const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+        const missionRows = lessons.map((L, i) => {
+            const e = per[String(i)] || {};
+            return `<tr class="${e.passed ? 'ok' : ''}">
+                <td>${i + 1}</td><td class="ttl">${esc(L.title.replace(/^Mission \d+: /, ''))}</td>
+                <td>${L.targetWpm} / ${L.targetAcc}%</td>
+                <td>${e.best_wpm || '—'}</td><td>${e.best_accuracy ? e.best_accuracy + '%' : '—'}</td>
+                <td>${e.attempts || 0}</td>
+                <td>${e.passed ? '<span class="rp-pass">✓ Passed</span>' : '<span class="rp-fail">Not yet</span>'}</td></tr>`;
+        }).join('');
+
+        const learnRows = CURRICULUM.map((c, i) => {
+            const done = learned.includes(i);
+            return `<tr class="${done ? 'ok' : ''}"><td>Step ${i + 1}</td><td class="ttl">${esc(c.title || c.name || ('Step ' + (i + 1)))}</td>
+                <td>${done ? '<span class="rp-pass">✓ Done</span>' : '<span class="rp-fail">Pending</span>'}</td></tr>`;
+        }).join('');
+
+        const gameRows = Object.entries(gamesBest).map(([k, v]) =>
+            `<tr><td class="ttl">${esc(k)}</td><td>${v}</td></tr>`).join('') ||
+            '<tr><td class="ttl" colspan="2">No game scores yet</td></tr>';
+
+        const total = passedCount + learned.length;
+        const overallPct = Math.min(100, Math.round(total / (lessons.length + CURRICULUM.length) * 100));
+
+        return `
+        <div class="rp-summary">
+            <div class="rp-card"><div class="rp-num">${xp}</div><div>XP · ${esc(TREE_LEVELS[lvl])}</div></div>
+            <div class="rp-card"><div class="rp-num">${overallPct}%</div><div>Course complete</div></div>
+            <div class="rp-card"><div class="rp-num">${passedCount}/${lessons.length}</div><div>Missions passed</div></div>
+            <div class="rp-card"><div class="rp-num">${learned.length}/${CURRICULUM.length}</div><div>Learn steps</div></div>
+            <div class="rp-card"><div class="rp-num">${p.best_wpm || 0}</div><div>Best WPM</div></div>
+            <div class="rp-card"><div class="rp-num">${p.best_accuracy || 100}%</div><div>Best accuracy</div></div>
+            <div class="rp-card"><div class="rp-num">${p.streak_days || 0}</div><div>Day streak</div></div>
+            <div class="rp-card"><div class="rp-num">${formatDuration(p.total_practice_seconds || 0)}</div><div>Practice time</div></div>
+        </div>
+        <h3>Missions</h3>
+        <table class="rp-table"><thead><tr><th>#</th><th>Mission</th><th>Target</th><th>Best WPM</th><th>Best Acc</th><th>Attempts</th><th>Status</th></tr></thead>
+        <tbody>${missionRows}</tbody></table>
+        <h3>Learn to Type steps</h3>
+        <table class="rp-table"><thead><tr><th>Step</th><th>Title</th><th>Status</th></tr></thead>
+        <tbody>${learnRows}</tbody></table>
+        <h3>Best game scores</h3>
+        <table class="rp-table"><thead><tr><th>Game</th><th>Best</th></tr></thead>
+        <tbody>${gameRows}</tbody></table>`;
+    }
+
+    function openProgressReport() {
+        const modal = document.getElementById('report-modal');
+        const body = document.getElementById('report-body');
+        if (!modal || !body) return;
+        body.innerHTML = buildProgressReport();
+        modal.classList.remove('hidden');
+    }
+
+    function printUnitCertificate() {
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const p = homeStats();
+        const unit = homeUnitName();
+        const stepsDone = CURRICULUM.map((_, i) => i).filter(i => done.includes(i)).length;
+        const name = currentUserId() || 'Typing Student';
+        const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+        const w = document.getElementById('cert-print-window');
+        if (w) w.remove();
+        const win = window.open('', 'cert-print-window');
+        if (!win) { alert('Please allow pop-ups for this site to print the certificate.'); return; }
+        win.document.write(`<!DOCTYPE html><html><head><title>Typing Certificate</title>
+<style>
+  @page { size: landscape; margin: 0; }
+  body { font-family: Georgia, 'Times New Roman', serif; margin: 0; padding: 0; background: #fff; }
+  .cert { width: 100%; height: 100vh; box-sizing: border-box; padding: 34px; }
+  .frame { border: 6px double #1d6fa5; border-radius: 14px; height: 100%; box-sizing: border-box;
+           padding: 30px 50px; text-align: center; position: relative; background:
+           linear-gradient(135deg, #fdfaf1 0%, #ffffff 50%, #fdfaf1 100%); }
+  h1 { font-size: 40px; margin: 6px 0 2px; color: #1d6fa5; letter-spacing: 2px; }
+  h2 { font-size: 20px; margin: 0 0 18px; color: #444; font-weight: normal; }
+  .name { font-size: 44px; font-style: italic; color: #111; margin: 10px 0; }
+  .name-line { border-bottom: 2px solid #999; width: 60%; margin: 0 auto 18px; padding-bottom: 6px; }
+  .unit { font-size: 22px; font-weight: bold; color: #1d6fa5; margin: 8px 0; }
+  .stats { font-size: 16px; color: #555; margin: 14px 0; }
+  .sign { display: flex; justify-content: space-around; margin-top: 42px; }
+  .sign div { border-top: 2px solid #333; width: 220px; padding-top: 6px; font-size: 15px; color: #333; }
+  .seal { position: absolute; right: 70px; bottom: 55px; width: 95px; height: 95px; border-radius: 50%;
+          background: radial-gradient(circle at 35% 35%, #ffe27a, #f5b942); border: 3px solid #d99a1f;
+          display: flex; align-items: center; justify-content: center; font-size: 42px; }
+  .stars { font-size: 26px; color: #f5b942; letter-spacing: 6px; }
+</style></head><body><div class="cert"><div class="frame">
+  <h1>🏆 TYPING CERTIFICATE 🏆</h1>
+  <h2>This certifies that</h2>
+  <div class="name-line"><div class="name">${name}</div></div>
+  <h2>has successfully completed</h2>
+  <div class="unit">${unit}</div>
+  <div class="stars">★ ★ ★ ★ ★</div>
+  <div class="stats">${stepsDone} of ${CURRICULUM.length} lessons passed · Best speed ${p.best_wpm || 0} WPM · Best accuracy ${p.best_accuracy || 100}% · ${today}</div>
+  <div class="sign">
+    <div>Instructor — Tom</div>
+    <div>Date — ${today}</div>
+  </div>
+  <div class="seal">🥇</div>
+</div></div>
+<script>
+  window.onload = function () { setTimeout(function () { window.print(); }, 300); };
+  <\/script>
+</body></html>`);
+        win.document.close();
+    }
+    function updateCertButton() {
+        const btn = document.getElementById('home-cert-btn');
+        if (!btn) return;
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const pct = Math.round((done.length / CURRICULUM.length) * 100);
+        // Certificate unlocks per unit: printable once the unit you are working on is fully passed,
+        // or once the whole course is done.
+        const u = (() => {
+            const firstUndone = CURRICULUM.findIndex((_, i) => !done.includes(i));
+            return firstUndone === -1 ? unitForStep(CURRICULUM.length - 1) : unitForStep(firstUndone);
+        })();
+        const unitIdx = Math.min(u, UNIT_NAMES.length - 1);
+        const unitSteps = CURRICULUM.map((_, i) => i).filter(i => unitForStep(i) === unitIdx);
+        const unitPassed = unitSteps.every(i => done.includes(i));
+        btn.classList.toggle('ready', unitPassed);
+        btn.title = unitPassed ? 'Print your certificate for this unit!' :
+            `Pass every lesson in ${UNIT_NAMES[unitIdx]} to unlock (${unitSteps.filter(i => done.includes(i)).length}/${unitSteps.length} done)`;
+    }
+
+    function renderHomePanel() {
+        const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
+        const pct = Math.round((done.length / CURRICULUM.length) * 100);
+        document.getElementById('home-panel-fill').style.width = pct + '%';
+        document.getElementById('home-panel-pct').textContent = pct + '% Complete';
+        document.getElementById('home-panel-title').textContent = 'Starting Out';
+
+        const box = document.getElementById('home-panel-lessons');
+        box.innerHTML = '';
+        CURRICULUM.forEach((c, i) => {
+            const isDone = done.includes(i);
+            const card = document.createElement('div');
+            card.className = 'home-lesson-card';
+            card.innerHTML = `
+                <div class="home-lesson-num">${i + 1}</div>
+                <div class="home-lesson-main">
+                    <div class="home-lesson-name">${c.title}</div>
+                    <div class="home-lesson-meta">
+                        <span>Target: ${c.targetWpm} WPM</span><span>${c.targetAcc}% Acc</span>
+                        <span>${isDone ? '✓ Passed' : 'Not started'}</span>
+                    </div>
+                    <div class="home-lesson-segs">${'<span class="done"></span>'.repeat(isDone ? 5 : 0)}${'<span></span>'.repeat(isDone ? 0 : 5)}</div>
+                </div>
+                <button class="home-restart-btn"><i class="fas fa-${isDone ? 'rotate-right' : 'play'}"></i> ${isDone ? 'Restart' : 'Start'}</button>`;
+            card.querySelector('button').addEventListener('click', () => startLearnFromHome(i));
+            box.appendChild(card);
+        });
+    }
+
+    function startLearnFromHome(step) {
+        if (!homeScreen) return;
+        homeScreen.classList.add('home-hidden');
+        gameContainerEl.classList.remove('home-hidden');
+        enterLearn(step);
+        if (typeof inputFieldEl !== 'undefined' && inputFieldEl) inputFieldEl.focus();
+    }
+
+    function showHomeScreen() {
+        if (!homeScreen) return;
+        gameContainerEl.classList.add('home-hidden');
+        homeScreen.classList.remove('home-hidden');
+        renderHome();
+        if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    }
+
     // Live daily-goal clock: counts minutes spent typing today (session-based).
     let dailyGoalSeconds = 0;
     let dailyGoalTimer = null;
@@ -3004,6 +2646,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openMiniGame(kind) {
+        showHomeScreen();
+        gameContainerEl.classList.remove('home-hidden');
+        homeScreen.classList.add('home-hidden');
         let overlay = document.getElementById('minigame-overlay');
         if (!overlay) {
             overlay = document.createElement('div');
@@ -3029,9 +2674,6 @@ document.addEventListener('DOMContentLoaded', () => {
         overlay.classList.remove('hidden');
         inputFieldEl.blur();
         if (kind === 'catcher') startCatcher();
-        else if (kind === 'ninja') startNinja();
-        else if (kind === 'balloons') startBalloons();
-        else if (kind === 'ztype') startZType();
         else startWordRain();
         setTimeout(() => { const inp = document.getElementById('minigame-input'); if (inp) inp.focus(); }, 60);
     }
@@ -3042,6 +2684,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (miniGame.raf) cancelAnimationFrame(miniGame.raf);
         miniGame.raf = null;
         miniGame.active = null;
+        miniGame.tryWord = null;
+        showHomeScreen();
+        // Re-open the games tab so the player stays in the games area.
+        const gamesBtn = document.querySelector('.home-nav button[data-tab="games"]');
+        if (gamesBtn) gamesBtn.click();
     }
 
     function miniCanvas() { return document.getElementById('minigame-canvas'); }
@@ -3235,312 +2882,6 @@ document.addEventListener('DOMContentLoaded', () => {
         spawnTimer = 0.3;
         miniGame.raf = requestAnimationFrame(loop);
     }
-    // ==================== ARCADE: Ninja / Balloons / ZType ====================
-    const ARCADE_WORDS = ['the','cat','sun','run','jump','apple','happy','tiger','rocket','jungle','castle','rainbow','typing','monkey','banana','friend','purple','garden','orange','piano','cloud','mouse','juice','bread','star','moon','tree','frog','ship','bird','kite','drum','water','house','music','light','dream','magic','power','space','comet','planet','ninja','blaze','storm','shadow','thunder','crystal','dragon','knight','forest','meadow','river','island','summer','winter','spring','autumn','breeze','candle','castle','velvet','silver','golden','whisper','lantern','harvest','pumpkin','feather','diamond','journey','mystery','freedom','harmony','melody','rhythm','victory','zebra','walrus','otter','lemur','bison','falcon','badger','gopher'];
-
-    // ---------- Keyboard Ninja: slice falling fruit-words ----------
-    function startNinja() {
-        const canvas = miniCanvas();
-        const ctx = canvas.getContext('2d');
-        const W = canvas.width, H = canvas.height;
-        miniGame.active = 'ninja';
-        miniGame.score = 0;
-        let lives = 3, level = 1;
-        let fruits = [], slashes = [], pops = [];
-        let spawnAcc = 0, last = performance.now(), running = true;
-
-        function spawnFruit() {
-            const word = ARCADE_WORDS[(Math.random() * Math.min(ARCADE_WORDS.length, 12 + level * 6)) | 0];
-            const speed = (H * 0.045 + level * 6) / 60 * (0.8 + Math.random() * 0.5);
-            fruits.push({ word, x: 60 + Math.random() * (W - 120), y: -30, speed, r: Math.max(30, word.length * 7 + 18) });
-        }
-
-        miniGame.tryWord = (typed) => {
-            let best = -1, bestD = 1e9;
-            fruits.forEach((f, i) => {
-                if (f.word === typed) { const d = Math.hypot(f.x - W / 2, f.y - H); if (d < bestD) { bestD = d; best = i; } }
-            });
-            if (best < 0) return false;
-            const f = fruits[best];
-            slashes.push({ x1: 20 + Math.random() * 60, y1: H - 40, x2: f.x + 40, y2: f.y - 30, life: 0.25 });
-            pops.push({ x: f.x, y: f.y, life: 0.5, word: f.word });
-            fruits.splice(best, 1);
-            miniGame.score++;
-            if (miniGame.score % 8 === 0) level++;
-            return true;
-        };
-
-        function loop(now) {
-            const dt = Math.min(0.05, (now - last) / 1000); last = now;
-            spawnAcc += dt;
-            const spawnEvery = Math.max(0.55, 1.9 - level * 0.12);
-            if (spawnAcc > spawnEvery) { spawnAcc = 0; spawnFruit(); }
-            ctx.clearRect(0, 0, W, H);
-            const g = ctx.createLinearGradient(0, 0, 0, H);
-            g.addColorStop(0, '#2b1b0e'); g.addColorStop(1, '#4a2f15');
-            ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-            ctx.fillStyle = 'rgba(0,0,0,0.25)';
-            for (let i = 0; i < 7; i++) ctx.fillRect(i * (W / 7), 0, 3, H);
-            fruits.forEach(f => { f.y += f.speed * 60 * dt; });
-            fruits = fruits.filter(f => {
-                if (f.y > H - 46) { lives--; return false; }
-                return true;
-            });
-            fruits.forEach(f => {
-                ctx.beginPath();
-                ctx.fillStyle = '#8bc34a';
-                ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
-                ctx.beginPath();
-                ctx.fillStyle = '#a5d867';
-                ctx.arc(f.x - f.r * 0.25, f.y - f.r * 0.25, f.r * 0.55, 0, Math.PI * 2); ctx.fill();
-                ctx.fillStyle = '#1b3a08';
-                ctx.font = 'bold ' + Math.min(22, f.r * 0.5) + 'px sans-serif';
-                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                ctx.fillText(f.word, f.x, f.y);
-            });
-            slashes.forEach(s => {
-                s.life -= dt;
-                if (s.life > 0) {
-                    ctx.strokeStyle = 'rgba(255,255,255,' + (s.life * 4) + ')';
-                    ctx.lineWidth = 4; ctx.beginPath();
-                    ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke();
-                }
-            });
-            slashes = slashes.filter(s => s.life > 0);
-            pops.forEach(p => {
-                p.life -= dt;
-                if (p.life > 0) {
-                    ctx.fillStyle = 'rgba(255,215,64,' + (p.life * 2) + ')';
-                    ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
-                    ctx.fillText('+1', p.x, p.y - (0.5 - p.life) * 40);
-                }
-            });
-            pops = pops.filter(p => p.life > 0);
-            ctx.fillStyle = '#ffd54a'; ctx.font = 'bold 20px sans-serif';
-            ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-            ctx.fillText('Score: ' + miniGame.score + '   Level: ' + level, 14, 14);
-            ctx.textAlign = 'right';
-            ctx.fillText('❤'.repeat(Math.max(0, lives)) || '—', W - 14, 14);
-            if (lives <= 0) {
-                running = false;
-                miniGameSaveBest('ninja', miniGame.score);
-                ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
-                ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                ctx.font = 'bold 42px sans-serif'; ctx.fillText('SLICED OUT!', W / 2, H / 2 - 30);
-                ctx.font = '22px sans-serif';
-                ctx.fillText('Fruit sliced: ' + miniGame.score + '  |  Best: ' + miniGameBest('ninja'), W / 2, H / 2 + 12);
-                return;
-            }
-            if (running) miniGame.raf = requestAnimationFrame(loop);
-        }
-        document.getElementById('minigame-title').textContent = '🥷 Keyboard Ninja — slice the words before they hit the ground!';
-        miniGame.raf = requestAnimationFrame(loop);
-    }
-
-    // ---------- Type-a-Balloon: pop balloons before they float away ----------
-    function startBalloons() {
-        const canvas = miniCanvas();
-        const ctx = canvas.getContext('2d');
-        const W = canvas.width, H = canvas.height;
-        miniGame.active = 'balloons';
-        miniGame.score = 0;
-        let lives = 3;
-        const COLORS = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa', '#d81b60'];
-        let balloons = [], pops = [];
-        let spawnAcc = 0, last = performance.now(), level = 1;
-
-        function spawnBalloon() {
-            balloons.push({
-                word: ARCADE_WORDS[(Math.random() * Math.min(ARCADE_WORDS.length, 10 + level * 5)) | 0],
-                x: 70 + Math.random() * (W - 140),
-                y: H + 60,
-                speed: (0.55 + level * 0.06) * (0.8 + Math.random() * 0.4) * 60,
-                sway: Math.random() * Math.PI * 2,
-                color: COLORS[(Math.random() * COLORS.length) | 0],
-            });
-        }
-
-        miniGame.tryWord = (typed) => {
-            let best = -1, bestD = 1e9;
-            balloons.forEach((b, i) => {
-                if (b.word === typed) { const d = b.y; if (d < bestD) { bestD = d; best = i; } }
-            });
-            if (best < 0) return false;
-            const b = balloons[best];
-            pops.push({ x: b.x, y: b.y, life: 0.4, color: b.color });
-            balloons.splice(best, 1);
-            miniGame.score++;
-            if (miniGame.score % 10 === 0) level++;
-            return true;
-        };
-
-        function loop(now) {
-            const dt = Math.min(0.05, (now - last) / 1000); last = now;
-            spawnAcc += dt;
-            const every = Math.max(0.6, 2.0 - level * 0.1);
-            if (spawnAcc > every) { spawnAcc = 0; spawnBalloon(); if (level > 3 && Math.random() < 0.35) spawnBalloon(); }
-            const sky = ctx.createLinearGradient(0, 0, 0, H);
-            sky.addColorStop(0, '#81d4fa'); sky.addColorStop(1, '#e1f5fe');
-            ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
-            ctx.fillStyle = 'rgba(255,255,255,0.85)';
-            [[120, 70, 34], [420, 46, 26], [700, 90, 30], [260, 130, 22]].forEach(c => {
-                ctx.beginPath(); ctx.arc(c[0], c[1], c[2], 0, Math.PI * 2); ctx.arc(c[0] + c[2], c[1] + 6, c[2] * 0.75, 0, Math.PI * 2); ctx.fill();
-            });
-            balloons.forEach(b => { b.y -= b.speed * dt; b.sway += dt * 2; });
-            balloons = balloons.filter(b => {
-                if (b.y < -50) { lives--; return false; }
-                return true;
-            });
-            balloons.forEach(b => {
-                const x = b.x + Math.sin(b.sway) * 12, r = 34;
-                ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1.5;
-                ctx.beginPath(); ctx.moveTo(x, b.y + r); ctx.quadraticCurveTo(x + 6, b.y + r + 18, x, b.y + r + 34); ctx.stroke();
-                ctx.beginPath(); ctx.fillStyle = b.color;
-                ctx.ellipse(x, b.y, r * 0.85, r, 0, 0, Math.PI * 2); ctx.fill();
-                ctx.fillStyle = 'rgba(255,255,255,0.35)';
-                ctx.beginPath(); ctx.ellipse(x - r * 0.3, b.y - r * 0.35, r * 0.22, r * 0.3, -0.5, 0, Math.PI * 2); ctx.fill();
-                ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif';
-                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 3;
-                ctx.strokeText(b.word, x, b.y);
-                ctx.fillText(b.word, x, b.y);
-            });
-            pops.forEach(p => {
-                p.life -= dt;
-                if (p.life > 0) {
-                    ctx.strokeStyle = p.color; ctx.lineWidth = 3;
-                    const rr = (0.4 - p.life) * 160;
-                    for (let a = 0; a < 6; a++) {
-                        ctx.beginPath();
-                        ctx.moveTo(p.x + Math.cos(a) * rr * 0.4, p.y + Math.sin(a) * rr * 0.4);
-                        ctx.lineTo(p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr);
-                        ctx.stroke();
-                    }
-                }
-            });
-            pops = pops.filter(p => p.life > 0);
-            ctx.fillStyle = '#0d47a1'; ctx.font = 'bold 20px sans-serif';
-            ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-            ctx.fillText('Popped: ' + miniGame.score + '   Level: ' + level, 14, 14);
-            ctx.textAlign = 'right';
-            ctx.fillText('❤'.repeat(Math.max(0, lives)) || '—', W - 14, 14);
-            if (lives <= 0) {
-                miniGameSaveBest('balloons', miniGame.score);
-                ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
-                ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                ctx.font = 'bold 42px sans-serif'; ctx.fillText('BALLOONS AWAY!', W / 2, H / 2 - 30);
-                ctx.font = '22px sans-serif';
-                ctx.fillText('Popped: ' + miniGame.score + '  |  Best: ' + miniGameBest('balloons'), W / 2, H / 2 + 12);
-                return;
-            }
-            miniGame.raf = requestAnimationFrame(loop);
-        }
-        document.getElementById('minigame-title').textContent = '🎈 Type-a-Balloon — pop them before they float away!';
-        miniGame.raf = requestAnimationFrame(loop);
-    }
-
-    // ---------- ZType: space shooter, type enemy words to fire ----------
-    function startZType() {
-        const canvas = miniCanvas();
-        const ctx = canvas.getContext('2d');
-        const W = canvas.width, H = canvas.height;
-        miniGame.active = 'ztype';
-        miniGame.score = 0;
-        let lives = 3, level = 1;
-        let enemies = [], bullets = [], stars = [];
-        let spawnAcc = 0, last = performance.now();
-        const SHIP_Y = H - 46;
-        for (let i = 0; i < 90; i++) stars.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 1.8 + 0.4 });
-
-        miniGame.tryWord = (typed) => {
-            let best = -1, bestD = 1e9;
-            enemies.forEach((e, i) => {
-                if (e.word === typed) { const d = e.y; if (d < bestD) { bestD = d; best = i; } }
-            });
-            if (best < 0) return false;
-            const e = enemies[best];
-            bullets.push({ x: W / 2, y: SHIP_Y - 14, target: e });
-            return true;
-        };
-
-        function loop(now) {
-            const dt = Math.min(0.05, (now - last) / 1000); last = now;
-            spawnAcc += dt;
-            const every = Math.max(0.8, 2.6 - level * 0.15);
-            if (spawnAcc > every) {
-                spawnAcc = 0;
-                const pool = ARCADE_WORDS.slice(0, 20 + level * 8);
-                enemies.push({
-                    word: pool[(Math.random() * pool.length) | 0],
-                    x: 80 + Math.random() * (W - 160), y: -20,
-                    speed: 22 + level * 5 + Math.random() * 12,
-                });
-            }
-            ctx.fillStyle = '#05070f'; ctx.fillRect(0, 0, W, H);
-            stars.forEach(s => {
-                s.y += s.s * 30 * dt;
-                if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
-                ctx.fillStyle = 'rgba(255,255,255,' + (0.3 + s.s * 0.3) + ')';
-                ctx.fillRect(s.x, s.y, s.s, s.s);
-            });
-            enemies.forEach(e => { e.y += e.speed * dt; });
-            enemies = enemies.filter(e => {
-                if (e.y > SHIP_Y - 30) { lives--; return false; }
-                return true;
-            });
-            enemies.forEach(e => {
-                ctx.fillStyle = '#ef5350';
-                ctx.beginPath();
-                ctx.moveTo(e.x, e.y + 14); ctx.lineTo(e.x - 16, e.y - 8);
-                ctx.lineTo(e.x - 6, e.y - 4); ctx.lineTo(e.x, e.y - 14);
-                ctx.lineTo(e.x + 6, e.y - 4); ctx.lineTo(e.x + 16, e.y - 8);
-                ctx.closePath(); ctx.fill();
-                ctx.fillStyle = '#fff'; ctx.font = 'bold 16px monospace';
-                ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-                ctx.fillText(e.word, e.x, e.y + 18);
-            });
-            bullets = bullets.filter(b => {
-                if (!enemies.includes(b.target)) return false;
-                const dx = b.target.x - b.x, dy = b.target.y - b.y;
-                const d = Math.hypot(dx, dy);
-                const step = 520 * dt;
-                if (d <= step) {
-                    enemies.splice(enemies.indexOf(b.target), 1);
-                    miniGame.score++;
-                    if (miniGame.score % 8 === 0) level++;
-                    return false;
-                }
-                b.x += dx / d * step; b.y += dy / d * step;
-                ctx.fillStyle = '#ffd54a';
-                ctx.beginPath(); ctx.arc(b.x, b.y, 3.5, 0, Math.PI * 2); ctx.fill();
-                return true;
-            });
-            ctx.fillStyle = '#4fc3f7';
-            ctx.beginPath();
-            ctx.moveTo(W / 2, SHIP_Y - 16); ctx.lineTo(W / 2 - 18, SHIP_Y + 8);
-            ctx.lineTo(W / 2 - 6, SHIP_Y + 4); ctx.lineTo(W / 2 - 6, SHIP_Y + 12);
-            ctx.lineTo(W / 2 + 6, SHIP_Y + 12); ctx.lineTo(W / 2 + 6, SHIP_Y + 4);
-            ctx.lineTo(W / 2 + 18, SHIP_Y + 8);
-            ctx.closePath(); ctx.fill();
-            ctx.fillStyle = '#ffd54a'; ctx.font = 'bold 20px sans-serif';
-            ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-            ctx.fillText('Score: ' + miniGame.score + '   Wave: ' + level, 14, 14);
-            ctx.textAlign = 'right';
-            ctx.fillText('❤'.repeat(Math.max(0, lives)) || '—', W - 14, 14);
-            if (lives <= 0) {
-                miniGameSaveBest('ztype', miniGame.score);
-                ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
-                ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                ctx.font = 'bold 42px sans-serif'; ctx.fillText('FLEET DOWN!', W / 2, H / 2 - 30);
-                ctx.font = '22px sans-serif';
-                ctx.fillText('Ships down: ' + miniGame.score + '  |  Best: ' + miniGameBest('ztype'), W / 2, H / 2 + 12);
-                return;
-            }
-            miniGame.raf = requestAnimationFrame(loop);
-        }
-        document.getElementById('minigame-title').textContent = '🚀 Z-Type — type enemy words to blast them!';
-        miniGame.raf = requestAnimationFrame(loop);
-    }
 
     // Nav tabs (cosmetic except Games/Themes which do something real).
     document.querySelectorAll('.home-nav button').forEach(btn => {
@@ -3551,15 +2892,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const gamesBox = document.getElementById('home-games');
             const progBox = document.getElementById('home-progress-page');
             const themesBox = document.getElementById('home-themes-page');
-            const petsBox = document.getElementById('home-pets-page');
-            const testsBox = document.getElementById('home-tests-page');
-            const shopBox = document.getElementById('home-shop-page');
             const panelBox = document.querySelector('.home-panel');
             if (tab === 'progress' && progBox) {
                 // Show the dedicated progress page.
                 gamesBox.classList.add('home-hidden');
-                if (petsBox) petsBox.classList.add('home-hidden');
-                if (themesBox) themesBox.classList.add('home-hidden');
                 if (panelBox) panelBox.classList.add('home-hidden');
                 renderProgressPage();
                 progBox.classList.remove('home-hidden');
@@ -3569,51 +2905,37 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Show the dedicated themes page.
                 gamesBox.classList.add('home-hidden');
                 if (progBox) progBox.classList.add('home-hidden');
-                if (petsBox) petsBox.classList.add('home-hidden');
                 if (panelBox) panelBox.classList.add('home-hidden');
                 renderThemesPage();
                 themesBox.classList.remove('home-hidden');
                 return;
             }
-            if (tab === 'pets' && petsBox) {
-                // Show the dedicated pets page.
-                gamesBox.classList.add('home-hidden');
-                if (progBox) progBox.classList.add('home-hidden');
-                if (themesBox) themesBox.classList.add('home-hidden');
-                if (panelBox) panelBox.classList.add('home-hidden');
-                renderPetsPage();
-                petsBox.classList.remove('home-hidden');
-                return;
-            }
-            if (tab === 'tests' && testsBox) {
-                // Show the dedicated tests page.
-                gamesBox.classList.add('home-hidden');
-                if (progBox) progBox.classList.add('home-hidden');
-                if (themesBox) themesBox.classList.add('home-hidden');
-                if (petsBox) petsBox.classList.add('home-hidden');
-                if (panelBox) panelBox.classList.add('home-hidden');
-                renderTestsPage();
-                testsBox.classList.remove('home-hidden');
-                return;
-            }
-            if (tab === 'shop' && shopBox) {
-                gamesBox.classList.add('home-hidden');
-                if (progBox) progBox.classList.add('home-hidden');
-                if (petsBox) petsBox.classList.add('home-hidden');
-                if (themesBox) themesBox.classList.add('home-hidden');
-                if (panelBox) panelBox.classList.add('home-hidden');
-                renderShopPage();
-                shopBox.classList.remove('home-hidden');
-                return;
-            }
             if (progBox) progBox.classList.add('home-hidden');
             if (themesBox) themesBox.classList.add('home-hidden');
-            if (petsBox) petsBox.classList.add('home-hidden');
-            if (testsBox) testsBox.classList.add('home-hidden');
-            if (shopBox) shopBox.classList.add('home-hidden');
             if (panelBox) panelBox.classList.remove('home-hidden');
-            if (tab === 'games') {
-                renderGamesGrid();
+            if (tab === 'games' || tab === 'tests' || tab === 'pets' || tab === 'themes') {
+                if (tab === 'games' && !gamesBox.dataset.filled) {
+                    gamesBox.dataset.filled = '1';
+                    gamesBox.innerHTML = `
+                        <div class="home-game-card" data-game="catcher"><span class="gg">🍎</span>Word Catcher</div>
+                        <div class="home-game-card" data-game="rain"><span class="gg">🌧</span>Word Rain</div>
+                        <div class="home-game-card" data-game="pit"><span class="gg">🌋</span>Pit Run</div>
+                        <div class="home-game-card" data-game="race"><span class="gg">🐆</span>Cheetah Race</div>
+                        <div class="home-game-card" data-game="daily"><span class="gg">🌟</span>Daily Challenge</div>
+                        <div class="home-game-card" data-game="custom"><span class="gg">✏️</span>Type Your Own</div>`;
+                    gamesBox.querySelectorAll('.home-game-card').forEach(gc => {
+                        gc.addEventListener('click', () => {
+                            showHomeScreen();
+                            const g = gc.dataset.game;
+                            if (g === 'pit') { document.getElementById('pit-modal').classList.remove('hidden'); }
+                            else if (g === 'catcher') { openMiniGame('catcher'); }
+                            else if (g === 'rain') { openMiniGame('rain'); }
+                            else if (g === 'daily') { document.getElementById('daily-btn').click(); }
+                            else if (g === 'custom') { document.getElementById('custom-modal').classList.remove('hidden'); }
+                            else if (g === 'race') { loadLesson(0); }
+                        });
+                    });
+                }
             }
             if (tab === 'games') gamesBox.classList.remove('home-hidden');
         });
@@ -3696,441 +3018,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ---------- Themes tab: full on-page theme picker ----------
-    // ---------- Pets tab: typing.com-style pet collection ----------
-    // Each pet unlocks at a lifetime XP threshold and is equipped/unequipped.
-    const PETS = [
-        { rar: 'legendary', emoji: '🦖', name: 'Chomper',   min: 100 },
-        { rar: 'legendary', emoji: '🦊', name: 'Dash',      min: 150 },
-        { rar: 'legendary', emoji: '🦄', name: 'Nova',      min: 200 },
-        { rar: 'legendary', emoji: '🐲', name: 'Ember',     min: 250 },
-        { rar: 'legendary', emoji: '🤖', name: 'Bolt',      min: 300 },
-        { rar: 'legendary', emoji: '🐺', name: 'Shadow',    min: 350 },
-        { rar: 'rare', emoji: '🐶', name: 'Biscuit',   min: 25 },
-        { rar: 'rare', emoji: '🐱', name: 'Momo',      min: 35 },
-        { rar: 'rare', emoji: '🐧', name: 'Waddles',   min: 50 },
-        { rar: 'rare', emoji: '🦉', name: 'Professor', min: 60 },
-        { rar: 'rare', emoji: '🐢', name: 'Sheldon',   min: 70 },
-        { rar: 'rare', emoji: '🦊', name: 'Finn',      min: 80 },
-        { rar: 'common', emoji: '🐹', name: 'Peanut',  min: 0 },
-        { rar: 'common', emoji: '🐰', name: 'Clover',  min: 5 },
-        { rar: 'common', emoji: '🐸', name: 'Hoppy',   min: 10 },
-        { rar: 'common', emoji: '🐤', name: 'Pip',     min: 15 },
-    ];
-    const PETS_RAR_LABEL = { legendary: 'LEGENDARY', rare: 'RARE', common: 'COMMON' };
-    const PETS_RAR_ORDER = ['legendary', 'rare', 'common'];
-
-    function petsUnlocked() {
-        try { return JSON.parse(localStorage.getItem('typing.pets.unlocked') || '[]'); } catch (e) { return []; }
-    }
-    function petsSaveUnlocked(list) { try { localStorage.setItem('typing.pets.unlocked', JSON.stringify(list)); } catch (e) {} }
-    function petsEquipped() { try { return localStorage.getItem('typing.pets.equipped') || ''; } catch (e) { return ''; } }
-    function petsCheckNew() {
-        // Auto-unlock any pets whose XP threshold the lifetime XP now covers.
-        const xp = homeTotalXp();
-        const unlocked = petsUnlocked();
-        let changed = false;
-        PETS.forEach(p => {
-            if (xp >= p.min && unlocked.indexOf(p.name) === -1) { unlocked.push(p.name); changed = true; }
-        });
-        if (changed) {
-            petsSaveUnlocked(unlocked);
-            if (!petsEquipped()) {
-                // Equip the first newly unlocked pet by default.
-                const first = PETS.find(p => unlocked.indexOf(p.name) !== -1);
-                if (first) petsEquip(first.name);
-            }
-        }
-        return unlocked;
-    }
-    function petsEquip(name) {
-        try { localStorage.setItem('typing.pets.equipped', name); } catch (e) {}
-        renderPetsPage();
-        renderPetCompanion();
-        if (typeof gemmaSpeak === 'function' && name) gemmaSpeak(`${name} is ready to cheer you on!`);
-    }
-    function renderPetCompanion() {
-        // Show the equipped pet next to the daily goal, like typing.com does.
-        let el = document.getElementById('home-pet-companion');
-        const equipped = petsEquipped();
-        const pet = PETS.find(p => p.name === equipped);
-        if (!pet) { if (el) el.remove(); return; }
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'home-pet-companion';
-            el.title = 'Your typing pet';
-            const goal = document.querySelector('.home-dailygoal');
-            if (goal && goal.parentNode) goal.parentNode.insertBefore(el, goal.nextSibling);
-            else return;
-        }
-        el.innerHTML = `<div class="hpc-emoji">${pet.emoji}</div><div class="hpc-name">${pet.name}</div>`;
-    }
-    function renderPetsPage() {
-        const box = document.getElementById('home-pets-page');
-        if (!box) return;
-        const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-        const xp = homeTotalXp();
-        const unlocked = petsCheckNew();
-        const equipped = petsEquipped();
-
-        const sections = PETS_RAR_ORDER.map(rar => {
-            const pets = PETS.filter(p => p.rar === rar);
-            const cards = pets.map(p => {
-                const has = unlocked.indexOf(p.name) !== -1;
-                const isEq = equipped === p.name;
-                const emojiHtml = has ? p.emoji : `<span class="pp-silhouette">?</span>`;
-                return `<div class="pp-card${isEq ? ' equipped' : ''}${has ? '' : ' locked'}" data-pet="${esc(p.name)}">
-                    ${isEq ? '<div class="pp-eq-badge">EQUIPPED</div>' : ''}
-                    <div class="pp-emoji">${emojiHtml}</div>
-                    <div class="pp-name">${has ? esc(p.name) : '???'}</div>
-                    ${has ? '' : `<div class="pp-lock"><i class="fas fa-lock"></i> ${p.min} XP</div>`}
-                </div>`;
-            }).join('');
-            return `<div class="pp-section">
-                <span class="pp-rarity pp-rar-${rar}">${PETS_RAR_LABEL[rar]}</span>
-                <div class="pp-row">${cards}</div>
-            </div>`;
-        }).join('');
-
-        const got = PETS.filter(p => unlocked.indexOf(p.name) !== -1).length;
-        const coins = coinsGet();
-        const eggCards = EGGS.map(e => `
-            <div class="pe-card" data-egg="${e.id}">
-                <div class="pe-emoji">${e.emoji}</div>
-                <div class="pe-name">${esc(e.name)}</div>
-                <div class="pe-blurb">${esc(e.blurb)}</div>
-                <div class="pe-cost"><i class="fas fa-coins"></i> ${e.cost}</div>
-                <button class="pe-buy" ${coins < e.cost ? 'disabled' : ''}>${coins < e.cost ? 'Need ' + (e.cost - coins) + ' more' : 'Hatch!'}</button>
-            </div>`).join('');
-        box.innerHTML = `
-        <div class="prog-hero">
-            <div class="prog-hero-left">
-                <div class="prog-avatar">🐾</div>
-                <div>
-                    <div class="prog-title">Pets</div>
-                    <div class="prog-sub">Keep typing to earn coins and hatch eggs — ${got}/${PETS.length} collected · <i class="fas fa-coins" style="color:#f5b942"></i> ${coins} coins</div>
-                </div>
-            </div>
-            <div class="prog-hero-right">
-                <button class="prog-btn" id="pp-unequip-btn"><i class="fas fa-times"></i> Unequip</button>
-            </div>
-        </div>
-        <div class="pp-section">
-            <span class="pp-rarity pp-rar-eggs">🥚 EGG SHOP</span>
-            <div class="pe-row">${eggCards}</div>
-        </div>
-        ${sections}`;
-
-        box.querySelectorAll('.pe-card .pe-buy:not([disabled])').forEach(btn => {
-            btn.addEventListener('click', () => startHatch(btn.closest('.pe-card').dataset.egg));
-        });
-
-        box.querySelectorAll('.pp-card:not(.locked)').forEach(card => {
-            card.addEventListener('click', () => {
-                const name = card.dataset.pet;
-                if (petsEquipped() === name) {
-                    try { localStorage.setItem('typing.pets.equipped', ''); } catch (e) {}
-                } else {
-                    petsEquip(name);
-                }
-            });
-        });
-        const ub = document.getElementById('pp-unequip-btn');
-        if (ub) ub.addEventListener('click', () => {
-            try { localStorage.setItem('typing.pets.equipped', ''); } catch (e) {}
-            renderPetsPage();
-            renderPetCompanion();
-        });
-    }
-
-    // ---- Egg hatching overlay ----
-    function startHatch(eggId) {
-        const egg = EGGS.find(e => e.id === eggId);
-        if (!egg) return;
-        if (coinsGet() < egg.cost) { showToast(`Need ${egg.cost - coinsGet()} more coins!`, 'error'); return; }
-        let overlay = document.getElementById('hatch-overlay');
-        if (!overlay) {
-            overlay = document.createElement('div');
-            overlay.id = 'hatch-overlay';
-            document.body.appendChild(overlay);
-        }
-        overlay.innerHTML = `
-            <div class="hatch-box">
-                <div class="hatch-egg" id="hatch-egg">${egg.emoji}</div>
-                <div class="hatch-msg" id="hatch-msg">Hatching your ${egg.name}...</div>
-                <div class="hatch-result" id="hatch-result"></div>
-                <button class="hatch-done hidden" id="hatch-done">Awesome!</button>
-            </div>`;
-        overlay.classList.remove('hidden');
-        const eggEl = document.getElementById('hatch-egg');
-        const msg = document.getElementById('hatch-msg');
-        const result = document.getElementById('hatch-result');
-        const done = document.getElementById('hatch-done');
-        // wobble for a moment, then reveal
-        eggEl.classList.add('wobble');
-        playBadgeSound();
-        setTimeout(() => {
-            const res = eggsHatch(egg.id);
-            eggEl.classList.remove('wobble');
-            if (res.type === 'pet') {
-                eggEl.textContent = res.pet.emoji;
-                msg.textContent = `You hatched ${res.pet.name}!`;
-                result.innerHTML = `<span class="pp-rarity pp-rar-${res.pet.rar}">${PETS_RAR_LABEL[res.pet.rar]}</span>`;
-                renderPetsPage();
-                renderPetCompanion();
-                confettiBurst(80);
-                playSuccessSound();
-                if (typeof gemmaSpeak === 'function') gemmaSpeak(`Wow! You hatched ${res.pet.name}!`, { duration: 3000 });
-            } else {
-                eggEl.textContent = '✨';
-                msg.textContent = `Every pet of that rarity is already yours!`;
-                result.innerHTML = `<span class="hatch-refund">+${res.refund} coins refund</span>`;
-                coinsBadgeRender();
-                renderPetsPage();
-            }
-            done.classList.remove('hidden');
-            done.onclick = () => { overlay.classList.add('hidden'); };
-        }, 1400);
-        overlay.onclick = (ev) => { if (ev.target === overlay && !done.classList.contains('hidden')) overlay.classList.add('hidden'); };
-    }
-
-    // ============ SHOP: spend coins on premium themes, eggs & boosts ============
-    // Premium items that cost coins. Keyed by item id.
-    const SHOP_ITEMS = {
-        // Themes (must exist in THEMES under the same id)
-        'theme-neon':   { kind: 'theme', themeId: 'neon',   emoji: '🌆', name: 'Neon Nights Theme', cost: 150, blurb: 'Electric pink & purple city glow' },
-        'theme-rainbow':{ kind: 'theme', themeId: 'rainbow',emoji: '🌈', name: 'Rainbow Theme',     cost: 200, blurb: 'Animated rainbow gradient background' },
-        'theme-paper':  { kind: 'theme', themeId: 'paper',  emoji: '📜', name: 'Paper Theme',       cost: 100, blurb: 'Warm notebook & parchment look' },
-        'theme-sunset': { kind: 'theme', themeId: 'sunset', emoji: '🌅', name: 'Sunset Theme',      cost: 120, blurb: 'Cozy dusk pinks & golds' },
-        // Consumables
-        'egg-rare':     { kind: 'egg', eggId: 'rare',   emoji: '🥚', name: 'Rare Egg',   cost: 80,  blurb: 'Great odds of a rare pet' },
-        'egg-golden':   { kind: 'egg', eggId: 'golden', emoji: '✨', name: 'Golden Egg', cost: 200, blurb: 'A guaranteed legendary pet!' },
-        'boost-x2':     { kind: 'boost', boostId: 'x2', emoji: '⚡', name: '2x Coins Boost', cost: 150, blurb: 'Double coins for your next 3 lessons' },
-    };
-    // Games for sale — buy once with coins, unlocked forever.
-    // `free: true` games are always playable without buying.
-    const GAMES_FOR_SALE = {
-        'ninja':    { emoji: '🥷', name: 'Keyboard Ninja',  blurb: 'Slice the words before they hit the ground!', cost: 80 },
-        'balloons': { emoji: '🎈', name: 'Type-a-Balloon', blurb: 'Pop the balloons by typing their words.', cost: 60 },
-        'ztype':    { emoji: '🚀', name: 'Z-Type',         blurb: 'Type enemy words to blast them out of the sky.', cost: 120 },
-        'catcher':  { emoji: '🍎', name: 'Word Catcher',   blurb: 'Catch the falling fruit with typed words.', cost: 60 },
-        'rain':     { emoji: '🌧️', name: 'Word Rain',       blurb: 'Type the words before the rain lands.', cost: 100 },
-        'pit':      { emoji: '🌋', name: 'Pit Run',        blurb: 'Help Bo the warthog dodge the pits!', cost: 150 },
-        'race':     { emoji: '🐆', name: 'Cheetah Race',   blurb: 'Outrun the cheetah by typing fast.', cost: 150, free: true },
-        'daily':    { emoji: '🌟', name: 'Daily Challenge', blurb: 'One shot per day — big coin rewards!', cost: 0, free: true },
-        'custom':   { emoji: '✏️', name: 'Type Your Own',  blurb: 'Practice any text you paste in.', cost: 0, free: true },
-    };
-    function gameOwned(id) {
-        const g = GAMES_FOR_SALE[id];
-        if (!g || g.free) return true;
-        return shopOwn('game:' + id);
-    }
-    function launchGame(id) {
-        if (!gameOwned(id)) { shopGamePrompt(id); return; }
-        if (id === 'ninja' || id === 'balloons' || id === 'ztype' || id === 'catcher' || id === 'rain') { openMiniGame(id); return; }
-        if (id === 'pit') { document.getElementById('pit-modal').classList.remove('hidden'); return; }
-        if (id === 'custom') { document.getElementById('custom-modal').classList.remove('hidden'); return; }
-        if (id === 'daily') { document.getElementById('daily-btn').click(); return; }
-        if (id === 'race') { loadLesson(0); return; }
-    }
-    // Confirmation popup for buying a locked game.
-    function shopGamePrompt(id) {
-        const g = GAMES_FOR_SALE[id];
-        if (!g) return;
-        let m = document.getElementById('game-buy-modal');
-        if (!m) {
-            m = document.createElement('div');
-            m.id = 'game-buy-modal';
-            m.className = 'modal-overlay hidden';
-            m.innerHTML = '<div class="modal-content">' +
-                '<div id="gb-emoji" style="font-size:2.6rem"></div>' +
-                '<h2 id="gb-title" style="margin:.4rem 0 .2rem"></h2>' +
-                '<p class="modal-hint" id="gb-blurb" style="margin-bottom:.6rem"></p>' +
-                '<div id="gb-price" style="font-size:1.25rem;font-weight:700;color:#f5b942;margin-bottom:1rem"></div>' +
-                '<div class="modal-buttons">' +
-                '<button id="gb-buy"><i class="fas fa-coins"></i> Buy</button>' +
-                '<button id="gb-cancel" class="secondary">Not now</button>' +
-                '</div></div>';
-            document.body.appendChild(m);
-            m.querySelector('#gb-cancel').addEventListener('click', () => m.classList.add('hidden'));
-            m.addEventListener('click', e => { if (e.target === m) m.classList.add('hidden'); });
-        }
-        m.querySelector('#gb-emoji').textContent = g.emoji;
-        m.querySelector('#gb-title').textContent = g.name;
-        m.querySelector('#gb-blurb').textContent = g.blurb;
-        const coins = coinsGet();
-        const can = coins >= g.cost;
-        m.querySelector('#gb-price').innerHTML = can
-            ? `<i class="fas fa-coins"></i> ${g.cost} coins`
-            : `<i class="fas fa-coins"></i> ${g.cost} coins — you need ${g.cost - coins} more, keep typing!`;
-        const buyBtn = m.querySelector('#gb-buy');
-        buyBtn.disabled = !can;
-        buyBtn.style.opacity = can ? '1' : '0.5';
-        buyBtn.style.cursor = can ? 'pointer' : 'not-allowed';
-        buyBtn.onclick = () => {
-            if (coinsGet() < g.cost) return;
-            coinsSet(coinsGet() - g.cost);
-            shopAddOwned('game:' + id);
-            coinsBadgeRender();
-            m.classList.add('hidden');
-            showToast(`🎉 You bought ${g.name}!`, 'success');
-            playSuccessSound && playSuccessSound();
-            try { renderShopPage(); } catch (e) {}
-            renderGamesGrid();
-            launchGame(id);
-        };
-        m.classList.remove('hidden');
-    }
-    // Build the arcade grid on the Games tab (re-renderable after purchases).
-    function renderGamesGrid() {
-        const gamesBox = document.getElementById('home-games');
-        if (!gamesBox) return;
-        const banner = {
-            ninja: '🥷🍎', balloons: '🎈☁️', ztype: '🚀👾', catcher: '🍎🧺',
-            rain: '🌧⌨️', pit: '🌋🐗', race: '🐆💨', daily: '🌟🏆', custom: '✏️📜',
-        };
-        const sub = {
-            ninja: 'Slice the words!', balloons: 'Pop before they float away', ztype: 'Defend the galaxy',
-            catcher: 'Catch the falling fruit', rain: 'Type before words land', pit: "Don't fall in!",
-            race: 'Outrun the cheetah', daily: 'One shot per day', custom: 'Practice any text',
-        };
-        gamesBox.innerHTML = `<div class="arcade-grid">` + Object.keys(GAMES_FOR_SALE).map(id => {
-            const g = GAMES_FOR_SALE[id];
-            const owned = gameOwned(id);
-            return `<div class="arcade-card${owned ? '' : ' locked-game'}" data-game="${id}">
-                <div class="ac-banner">
-                    <div class="ac-emoji">${g.emoji}${owned ? '' : ' 🔒'}</div>
-                    <div class="ac-title">${g.name}</div>
-                </div>
-                <div class="ac-body">
-                    <div class="ac-name">${g.name}</div>
-                    <div class="ac-sub">${sub[id] || g.blurb}</div>
-                    ${owned ? '' : `<div class="ac-price"><i class="fas fa-coins"></i> ${g.cost}</div>`}
-                </div>
-            </div>`;
-        }).join('') + `</div>`;
-        gamesBox.querySelectorAll('.arcade-card').forEach(gc => {
-            gc.addEventListener('click', () => launchGame(gc.dataset.game));
-        });
-    }
-    // Which premium themes the user has purchased.
-    function shopOwned() { try { return JSON.parse(localStorage.getItem('typing.shop.owned') || '[]'); } catch (e) { return []; } }
-    function shopOwn(id) { return shopOwned().indexOf(id) !== -1; }
-    function shopAddOwned(id) {
-        const owned = shopOwned();
-        if (owned.indexOf(id) === -1) owned.push(id);
-        try { localStorage.setItem('typing.shop.owned', JSON.stringify(owned)); } catch (e) {}
-    }
-    // A theme is premium if it is in SHOP_ITEMS and not yet owned.
-    function themeIsLocked(themeId) {
-        const item = Object.values(SHOP_ITEMS).find(i => i.kind === 'theme' && i.themeId === themeId);
-        return !!item && !shopOwn(Object.keys(SHOP_ITEMS).find(k => SHOP_ITEMS[k] === item));
-    }
-    // 2x coin boost: lessons remaining counter in localStorage.
-    function boostLessonsLeft() { try { return parseInt(localStorage.getItem('typing.boost.lessons') || '0', 10) || 0; } catch (e) { return 0; } }
-    function boostActivate(n) { try { localStorage.setItem('typing.boost.lessons', String(boostLessonsLeft() + n)); } catch (e) {} }
-    function boostConsume() { const l = boostLessonsLeft(); if (l > 0) { try { localStorage.setItem('typing.boost.lessons', String(l - 1)); } catch (e) {} } }
-    function boostActive() { return boostLessonsLeft() > 0; }
-
-    function renderShopPage() {
-        const box = document.getElementById('home-shop-page');
-        if (!box) return;
-        const coins = coinsGet();
-        const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-        const card = (id, item) => {
-            const owned = shopOwn(id);
-            const affordable = coins >= item.cost;
-            const btn = owned
-                ? (item.kind === 'theme' ? `<button class="shop-btn owned" data-apply="${item.themeId}">Apply</button>` : `<button class="shop-btn owned" disabled>Owned</button>`)
-                : (item.kind === 'boost' && boostActive()
-                    ? `<button class="shop-btn active" disabled>Active · ${boostLessonsLeft()} left</button>`
-                    : (affordable
-                        ? `<button class="shop-btn" data-buy="${id}"><i class="fas fa-coins"></i> ${item.cost} — Buy!</button>`
-                        : `<button class="shop-btn cant" data-buy="${id}" title="Keep typing to earn coins">Need ${item.cost - coins} more</button>`));
-            return `<div class="shop-card${owned ? ' owned' : ''}">
-                <div class="shop-emoji">${item.emoji}</div>
-                <div class="shop-name">${item.name}</div>
-                <div class="shop-blurb">${item.blurb}</div>
-                ${btn}
-            </div>`;
-        };
-        const themes = Object.entries(SHOP_ITEMS).filter(([, i]) => i.kind === 'theme');
-        const consumables = Object.entries(SHOP_ITEMS).filter(([, i]) => i.kind !== 'theme');
-        const gameCard = ([id, g]) => {
-            const owned = gameOwned(id);
-            const affordable = coins >= g.cost;
-            const btn = owned
-                ? `<button class="shop-btn owned" data-play="${id}"><i class="fas fa-play"></i> Play!</button>`
-                : (affordable
-                    ? `<button class="shop-btn" data-game-buy="${id}"><i class="fas fa-coins"></i> ${g.cost} — Buy!</button>`
-                    : `<button class="shop-btn cant" data-game-buy="${id}" title="Keep typing to earn coins">Need ${g.cost - coins} more</button>`);
-            return `<div class="shop-card${owned ? ' owned' : ''} game-card">
-                <div class="shop-emoji">${g.emoji}</div>
-                <div class="shop-name">${g.name}</div>
-                <div class="shop-blurb">${g.blurb}</div>
-                ${btn}
-            </div>`;
-        };
-        box.innerHTML = `
-        <div class="prog-hero">
-            <div class="prog-hero-left">
-                <div class="prog-avatar">🛒</div>
-                <div>
-                    <div class="prog-title">Shop</div>
-                    <div class="prog-sub">Spend the coins you earn by typing on games, themes, eggs and boosts</div>
-                </div>
-            </div>
-            <div class="prog-hero-right">
-                <div class="shop-balance"><i class="fas fa-coins"></i> ${coins} coins</div>
-            </div>
-        </div>
-        <h3 class="shop-h">🎮 Games — buy once, play forever</h3>
-        <div class="shop-grid">${Object.entries(GAMES_FOR_SALE).map(([id, g]) => gameCard([id, g])).join('')}</div>
-        <h3 class="shop-h">🎨 Premium Themes</h3>
-        <div class="shop-grid">${themes.map(([id, i]) => card(id, i)).join('')}</div>
-        <h3 class="shop-h">🎁 Boosts & Eggs</h3>
-        <div class="shop-grid">${consumables.map(([id, i]) => card(id, i)).join('')}</div>`;
-
-        box.querySelectorAll('[data-buy]').forEach(btn => btn.addEventListener('click', () => shopBuy(btn.dataset.buy)));
-        box.querySelectorAll('[data-game-buy]').forEach(btn => btn.addEventListener('click', () => shopGamePrompt(btn.dataset.gameBuy)));
-        box.querySelectorAll('[data-play]').forEach(btn => btn.addEventListener('click', () => launchGame(btn.dataset.play)));
-        box.querySelectorAll('[data-apply]').forEach(btn => btn.addEventListener('click', () => {
-            applyTheme(btn.dataset.apply);
-            if (typeof showToast === 'function') showToast('Theme applied!', 'success');
-        }));
-    }
-
-    function shopBuy(id) {
-        const item = SHOP_ITEMS[id];
-        if (!item) return;
-        if (shopOwn(id) && item.kind === 'theme') { applyTheme(item.themeId); return; }
-        const coins = coinsGet();
-        if (coins < item.cost) {
-            showToast(`Need ${item.cost - coins} more coins — keep typing to earn them!`, 'error');
-            return;
-        }
-        if (item.kind === 'theme') {
-            coinsSet(coins - item.cost);
-            shopAddOwned(id);
-            applyTheme(item.themeId);
-            showToast(`Unlocked ${item.emoji} ${item.name}!`, 'success');
-        } else if (item.kind === 'egg') {
-            coinsSet(coins - item.cost);
-            const res = eggsHatch(item.eggId);
-            if (res && res.type === 'pet') {
-                playSuperStarSound && playSuperStarSound();
-                showToast(`🎉 You hatched a ${res.pet.emoji || ''} ${res.pet.name}!`, 'success');
-            } else if (res && res.type === 'dupe') {
-                showToast(`Hatched a duplicate ${res.rar} pet — refunded ${res.refund} coins.`, 'info');
-            }
-        } else if (item.kind === 'boost') {
-            coinsSet(coins - item.cost);
-            boostActivate(3);
-            showToast('⚡ 2x coins for your next 3 lessons!', 'success');
-        }
-        coinsBadgeRender();
-        renderShopPage();
-    }
-
     function renderThemesPage() {
         const box = document.getElementById('home-themes-page');
         if (!box) return;
@@ -4151,11 +3038,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span style="color:${t['--error-color'] || fg}">fox</span>
                 <span style="color:${fg}">jumps</span>
             </div>`;
-            const locked = typeof themeIsLocked === 'function' && themeIsLocked(id);
-            return `<div class="tp-card${active ? ' active' : ''}${locked ? ' locked' : ''}" data-theme="${esc(id)}">
+            return `<div class="tp-card${active ? ' active' : ''}" data-theme="${esc(id)}">
                 ${preview}
                 <div class="tp-name">${t.emoji ? t.emoji + ' ' : ''}${esc(t.label || id)}</div>
-                <div class="tp-status">${locked ? '<i class="fas fa-lock"></i> Buy in Shop' : (active ? '✓ In use' : 'Click to apply')}</div>
+                <div class="tp-status">${active ? '✓ In use' : 'Click to apply'}</div>
             </div>`;
         }).join('');
 
@@ -4192,10 +3078,6 @@ document.addEventListener('DOMContentLoaded', () => {
         // Card clicks -> apply theme.
         box.querySelectorAll('.tp-card').forEach(card => {
             card.addEventListener('click', () => {
-                if (card.classList.contains('locked')) {
-                    showToast('This theme is locked — buy it in the Shop tab! 🛒', 'error');
-                    return;
-                }
                 applyTheme(card.dataset.theme);
                 renderThemesPage();
                 if (typeof showToast === 'function') {
@@ -4284,8 +3166,28 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Escape' && m && !m.classList.contains('hidden')) m.classList.add('hidden');
     });
 
+    // Theme button on home opens the theme picker.
+    const homeThemeBtn = document.getElementById('home-theme-btn');
+    if (homeThemeBtn) homeThemeBtn.addEventListener('click', () => {
+        document.getElementById('theme-modal').classList.remove('hidden');
+    });
+    // Username click → auth modal.
+    const homeUsername = document.getElementById('home-username');
+    if (homeUsername) homeUsername.addEventListener('click', () => showAuthModal('login'));
 
+    // "Exit to Home" button injected into the lesson info bar.
+    if (lessonTitleEl && lessonTitleEl.parentNode && !document.getElementById('exit-home-btn')) {
+        const exitBtn = document.createElement('button');
+        exitBtn.id = 'exit-home-btn';
+        exitBtn.innerHTML = '<i class="fas fa-home"></i> Home';
+        exitBtn.title = 'Back to the lesson home page';
+        exitBtn.style.cssText = 'margin-left:12px;border:none;background:#29a3dd;color:#fff;border-radius:8px;padding:6px 14px;font-weight:700;cursor:pointer;font-family:inherit;';
+        exitBtn.addEventListener('click', showHomeScreen);
+        lessonTitleEl.parentNode.insertBefore(exitBtn, lessonTitleEl.nextSibling);
+    }
 
+    // Boot: land on the home screen first (like typing.com).
+    showHomeScreen();
 
     // Tom speaks only on click - no auto-greetings on load.
     console.log('Typing trainer initialized.');
