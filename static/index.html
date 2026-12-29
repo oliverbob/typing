@@ -7,8 +7,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500&family=Poppins:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Inlined typing CSS -->
-    <link rel="stylesheet" href="app.css">
-    <link rel="stylesheet" href="home.css">
+    <link rel="stylesheet" href="app.css?v=10">
+    <link rel="stylesheet" href="home.css?v=14">
 </head>
 <body>
     <!-- ===== Home screen (typing.com style) ===== -->
@@ -19,11 +19,13 @@
                 <button class="active" data-tab="lessons"><u>Lessons</u></button>
                 <button data-tab="tests">Tests</button>
                 <button data-tab="games">Games</button>
+                <button data-tab="store">Store</button>
                 <button data-tab="progress">Progress</button>
                 <button data-tab="themes">Themes</button>
                 <button data-tab="pets">Pets</button>
             </nav>
             <div class="home-user">
+                <span class="home-coins" id="home-coins" title="Your coins 🪙">🪙 <b id="home-coins-n">0</b></span>
                 <span class="home-username" id="home-username" title="Click to log in / switch user">Dave <i class="fas fa-caret-down"></i></span>
                 <button class="home-theme-toggle" id="home-theme-btn" title="Change theme"><i class="fas fa-palette"></i></button>
             </div>
@@ -77,8 +79,70 @@
                 <div class="home-games home-hidden" id="home-games"></div>
                 <div class="home-progress-page home-hidden" id="home-progress-page"></div>
                 <div class="home-themes-page home-hidden" id="home-themes-page"></div>
+                <div class="home-themes-page home-hidden" id="home-tests-page"></div>
+                <div class="home-store-page home-hidden" id="home-store-page"></div>
+                <div class="home-pets-page home-hidden" id="home-pets-page"></div>
             </div>
         </div>
+    </div>
+
+
+    <!-- ===== Landing page (shown when no account has been created) ===== -->
+    <div id="landing-page" class="landing-page home-hidden">
+        <div class="landing-nav">
+            <div class="landing-logo">Typing<span>Tom</span> <small>by Dave Coder</small></div>
+            <button class="landing-signin" id="landing-signin-btn"><i class="fas fa-user"></i> Log In / Sign Up</button>
+        </div>
+        <div class="landing-hero">
+            <h1>Free Online Touch Typing Practice</h1>
+            <p class="landing-tag">Learn touch typing with finger guides, games and missions — no account needed, but an account keeps your progress safe.</p>
+            <div class="landing-actions">
+                <button class="landing-cta" id="landing-start-btn"><i class="fas fa-play"></i> START PRACTICE!</button>
+                <button class="landing-cta landing-cta-account" id="landing-account-btn"><i class="fas fa-user-plus"></i> Create Account</button>
+            </div>
+            <div class="landing-features">
+                <span><i class="fas fa-hand-pointer"></i> Learn touch typing</span>
+                <span><i class="fas fa-hands"></i> Finger guiding system</span>
+                <span><i class="fas fa-scroll"></i> Create your own Lesson</span>
+                <span><i class="fas fa-keyboard"></i> Multiple Keyboard Layouts</span>
+                <span><i class="fas fa-chart-line"></i> Realtime statistics</span>
+                <span><i class="fas fa-palette"></i> Lots of customization options</span>
+            </div>
+            <div class="landing-quiz-box">
+                <div class="landing-quiz-title"><i class="fas fa-bolt"></i> Quick typing check — how fast are you?</div>
+                <div id="landing-quiz-text" class="landing-quiz-text"></div>
+                <input id="landing-quiz-input" class="landing-quiz-input" autocomplete="off" spellcheck="false" placeholder="Type the words above…">
+                <div class="landing-quiz-stats">
+                    <span>⏱ <b id="landing-quiz-time">0.0s</b></span>
+                    <span>🚀 <b id="landing-quiz-wpm">0</b> WPM</span>
+                    <span>🎯 <b id="landing-quiz-acc">100</b>% acc</span>
+                    <button id="landing-quiz-reset" title="New words"><i class="fas fa-rotate-right"></i></button>
+                </div>
+                <div class="landing-quiz-cta" id="landing-quiz-cta"></div>
+            </div>
+            <div class="landing-browsers">
+                <h3>Works in any browser — no install needed</h3>
+                <div class="landing-browser-row">
+                    <div class="landing-browser"><i class="fab fa-chrome"></i><span>Chrome</span></div>
+                    <div class="landing-browser"><i class="fab fa-firefox-browser"></i><span>Firefox</span></div>
+                    <div class="landing-browser"><i class="fab fa-safari"></i><span>Safari</span></div>
+                    <div class="landing-browser"><i class="fab fa-opera"></i><span>Opera</span></div>
+                    <div class="landing-browser"><i class="fab fa-edge"></i><span>Edge</span></div>
+                    <div class="landing-browser"><i class="fab fa-internet-explorer"></i><span>IE</span></div>
+                </div>
+                <p class="landing-browser-note">Just open the link in your browser and start typing.</p>
+            </div>
+            <p class="landing-quote">"To be a Touch Typist, you just need to be a TypingTom ;)"</p>
+        </div>
+    </div>
+
+    
+    <!-- ===== Rising car intro (plays on load) ===== -->
+    <div id="car-intro" class="car-intro">
+        <div class="car-intro-road">
+            <span class="car-intro-car">🚗</span>
+        </div>
+        X</div>
     </div>
 
     <div class="container home-hidden">
@@ -117,6 +181,7 @@
                 <button class="diff-opt" data-diff="easy">🌱 Easy</button>
                 <button class="diff-opt" data-diff="normal">🌿 Normal</button>
                 <button class="diff-opt" data-diff="hard">🔥 Hard</button>
+                <button class="diff-opt diff-extreme" data-diff="extreme">☠️ Extreme</button>
             </div>
         </div>
         <div class="stats">
@@ -189,6 +254,9 @@
             <button id="pit-btn" class="icon-btn" title="Pit mode: one wrong letter and you fall!">
                 <i class="fas fa-triangle-exclamation"></i>
             </button>
+            <button id="lava-btn" class="icon-btn" title="Lava Leap: hop the rocks, one wrong letter and you sizzle!">
+                <i class="fas fa-volcano"></i>
+            </button>
         </div>
 
         <!-- Tom pet widget -->
@@ -199,6 +267,13 @@
                 <div id="pet-bar"><div id="pet-fill"></div></div>
             </div>
         </div>
+
+        <!-- Pet follower: your pet follows you around while typing -->
+        <div id="pet-follower" class="hidden" title="Your pet — it follows you while you type!">
+            <span class="pf-emoji">🥚</span>
+            <span class="pf-shadow"></span>
+        </div>
+        <button id="pet-follow-btn" title="Turn your pet's following on or off">🐾 Follow: ON</button>
 
         <!-- Keyboard UI (inline) -->
         <div id="keyboard-container">
@@ -256,6 +331,7 @@
                     <button id="try-again-btn">Try Again</button>
                     <button id="try-hard-btn" class="hidden">🔥 Try Hard Mode</button>
                     <button id="next-lesson-btn">Next Mission</button>
+                    <button id="results-home-btn" class="btn-home">🏠 Home</button>
                 </div>
             </div>
         </div>
@@ -304,9 +380,21 @@
             </div>
         </div>
 
+        <div id="lava-modal" class="modal-overlay hidden">
+            <div class="modal-content">
+                <h2><i class="fas fa-volcano"></i> Lava Leap</h2>
+                <p class="modal-hint">The ground is molten! Hop across the lava rocks &mdash; every wrong letter scorches a boot and you lose a life. Clear all 6 rocks to master the volcano. How far can you leap?</p>
+                <div class="modal-buttons">
+                    <button id="lava-start-btn"><i class="fas fa-play"></i> Leap In</button>
+                    <button id="lava-cancel-btn" class="secondary">Cancel</button>
+                </div>
+            </div>
+        </div>
+
         <div id="toast-notification">
             <i id="toast-icon"></i>
             <p id="toast-message"></p>
+            <button id="toast-close" aria-label="Dismiss" title="Dismiss">&times;</button>
         </div>
 
         <div id="user-badge" title="Click to change your name">
@@ -394,7 +482,8 @@
     </script>
 
     <!-- Inlined typing behavior (same logic as typing.js) -->
-    <script src="app.js"></script>
+    <script src="pets.js?v=2"></script>
+    <script src="app.js?v=18"></script>
     <div id="theme-modal" class="modal-overlay hidden">
         <div class="modal-content" style="max-width:360px">
             <h2><i class="fas fa-palette"></i> Choose your vibe</h2>

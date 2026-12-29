@@ -469,41 +469,71 @@ body {
 }
 /* avatar end */
 
-/* ============== NEW TOAST NOTIFICATION STYLES ============== */
+/* ============== BIG TOAST NOTIFICATION STYLES ============== */
 #toast-notification {
     position: fixed;
-    top: 20px;
-    right: -400px; /* Start off-screen */
-    min-width: 300px;
-    max-width: 400px;
-    background-color: #21252b;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-160%); /* start hidden above the screen */
+    min-width: 340px;
+    max-width: min(680px, calc(100vw - 48px));
+    background: linear-gradient(180deg, #262b34, #1d2129);
     color: var(--text-color);
-    padding: 1rem 1.5rem;
-    border-radius: 8px;
-    border-left: 5px solid; /* Color will be set by JS */
-    box-shadow: 0 5px 15px rgba(0,0,0,0.4);
-    transition: right 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55);
-    z-index: 2000;
+    padding: 1.1rem 3.2rem 1.1rem 1.6rem;
+    border-radius: 14px;
+    border: 1px solid #343b47;
+    border-left: 7px solid; /* Color will be set by JS */
+    box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+    transition: transform 0.45s cubic-bezier(0.18, 0.89, 0.32, 1.18), opacity 0.35s ease;
+    z-index: 3000;
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 1.1rem;
+    opacity: 0;
 }
 
 #toast-notification.show {
-    right: 20px; /* Slide in */
+    transform: translateX(-50%) translateY(0); /* slide down into view */
+    opacity: 1;
 }
 
 #toast-notification.success { border-left-color: var(--correct-color); }
 #toast-notification.error { border-left-color: var(--error-color); }
 
 #toast-icon {
-    font-size: 1.5rem;
+    font-size: 2.1rem;
+    flex-shrink: 0;
 }
 #toast-icon.success { color: var(--correct-color); }
 #toast-icon.error { color: var(--error-color); }
 
 #toast-message {
-    font-weight: 500;
+    font-weight: 600;
+    font-size: 1.25rem;
+    line-height: 1.4;
+    margin: 0;
+}
+
+#toast-close {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    background: none;
+    border: none;
+    color: #8b93a1;
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 6px;
+}
+#toast-close:hover { color: var(--text-color); background: rgba(255,255,255,0.08); }
+
+/* Hide toasts while a full-screen modal is open so they never overlap it */
+body.modal-open #toast-notification.show {
+    transform: translateX(-50%) translateY(-160%);
+    opacity: 0;
+    pointer-events: none;
 }
 /* ========================================================== */
 
@@ -668,6 +698,9 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
     .diff-opt:hover { background-color: var(--panel-hover-color); transform: scale(1.06); border-color: var(--main-color); }
     .diff-opt:active { transform: scale(0.97); }
     .diff-opt.active { background-color: var(--main-color); color: #21252b; font-weight: 700; border-color: var(--main-color); box-shadow: 0 0 10px rgba(97, 175, 239, 0.4); }
+    .diff-opt.diff-extreme:hover { border-color: #ff5252; box-shadow: 0 0 8px rgba(255, 82, 82, 0.35); }
+    .diff-opt.diff-extreme.active { background-color: #ff5252; border-color: #ff5252; color: #fff; box-shadow: 0 0 12px rgba(255, 82, 82, 0.6); animation: extremePulse 1.4s ease-in-out infinite; }
+    @keyframes extremePulse { 0%, 100% { box-shadow: 0 0 8px rgba(255, 82, 82, 0.45); } 50% { box-shadow: 0 0 16px rgba(255, 82, 82, 0.8); } }
     #challenge-btn { background-color: #2f4a3a; }
     #challenge-btn:hover { background-color: #3a5c48; transform: scale(1.05); }
     #challenge-btn i { color: var(--correct-color); }
@@ -982,6 +1015,33 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
     #pet-bar { width: 90px; height: 7px; border-radius: 4px; background: rgba(127,127,127,0.25); overflow: hidden; }
     #pet-fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, var(--main-color), var(--correct-color)); transition: width 0.4s ease; }
 
+    /* ---- Pet follower (follows you while typing) ---- */
+    #pet-follower {
+        position: fixed; left: 0; top: 0; z-index: 65;
+        pointer-events: auto; cursor: pointer; user-select: none;
+        transition: transform 0.08s linear;
+        filter: drop-shadow(0 3px 4px rgba(0,0,0,0.35));
+        animation: pf-hop 0.9s ease-in-out infinite;
+    }
+    #pet-follower.hidden { display: none; }
+    #pet-follower .pf-emoji { display: block; font-size: 2.2rem; line-height: 1; }
+    #pet-follower.pf-flip .pf-emoji { transform: scaleX(-1); }
+    #pet-follower .pf-shadow {
+        display: block; width: 26px; height: 6px; margin: 2px auto 0;
+        border-radius: 50%; background: rgba(0,0,0,0.25);
+        animation: pf-shadow 0.9s ease-in-out infinite;
+    }
+    @keyframes pf-hop { 0%,100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+    @keyframes pf-shadow { 0%,100% { scale: 1; opacity: 0.25; } 50% { scale: 0.7; opacity: 0.12; } }
+    #pet-follow-btn {
+        position: fixed; left: 18px; bottom: 78px; z-index: 61;
+        padding: 5px 10px; border-radius: 10px; cursor: pointer;
+        border: 2px solid var(--main-color); background: var(--panel-color);
+        color: var(--text-color); font-size: 0.72rem; font-weight: 600;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+    }
+    #pet-follow-btn:hover { transform: translateY(-1px); }
+
     /* ---- Hint bubble on the next word ---- */
     .hint-glow { background: rgba(242, 166, 90, 0.35); border-radius: 4px; box-shadow: 0 0 0 2px rgba(242, 166, 90, 0.5); }
 
@@ -994,6 +1054,17 @@ input:checked + .toggle-slider:before { transform: translateX(22px); }
     #pit-hud .pit-score { font-weight: 600; color: var(--main-color); }
     #pit-hud.shake { animation: pit-shake 0.3s ease; }
     @keyframes pit-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+
+    /* ---- Lava Leap HUD ---- */
+    #lava-hud {
+        display: flex; align-items: center; justify-content: center; gap: 18px;
+        font-size: 1.05rem; margin: 6px 0;
+        color: #ffb26b; text-shadow: 0 0 8px rgba(255, 90, 20, 0.55);
+    }
+    #lava-hud .pit-lives { letter-spacing: 4px; font-size: 1.2rem; }
+    #lava-hud .pit-score { font-weight: 700; color: #ff8c42; }
+    #lava-hud.shake { animation: pit-shake 0.3s ease; }
+    #lava-hud.shake .pit-score { color: #ff4d2e; }
 
     /* ---- Custom text modal ---- */
     #custom-text-input {
@@ -1078,3 +1149,389 @@ body::before {
     .report-content { max-height: none; max-width: none; width: 100%; box-shadow: none; border: none; }
     .report-head button { display: none !important; }
 }
+
+/* Results modal: always-visible Home button */
+.modal-buttons button.btn-home { background-color: #3b82f6; color: #fff; }
+.modal-buttons button.btn-home:hover { background-color: #2563eb; }
+
+/* ---- Typing Puzzle (progress page) ---- */
+.puzzle-row { display: flex; gap: 12px; flex-wrap: wrap; padding: 6px 2px 2px; }
+.puzzle-btn {
+    flex: 1; min-width: 130px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 14px 10px; border-radius: 14px; border: 2px solid rgba(255,255,255,.14);
+    background: linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,.03));
+    color: var(--text-color, #e8e8e8); cursor: pointer; transition: transform .12s, border-color .12s, box-shadow .12s;
+    font-family: inherit;
+}
+.puzzle-btn:hover { transform: translateY(-3px); border-color: #ffd166; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.puzzle-btn .pz-emoji { font-size: 26px; }
+.puzzle-btn b { font-size: 16px; }
+.puzzle-btn small { opacity: .75; font-size: 12px; }
+.puzzle-btn[data-puzzle="hard"]:hover { border-color: #ff6b6b; }
+.puzzle-btn[data-puzzle="normal"]:hover { border-color: #ffd166; }
+
+
+/* ---- Realistic SVG pet sprites (replaces emoji) ---- */
+#pet-avatar svg { width: 44px; height: 44px; display: block; filter: drop-shadow(0 2px 3px rgba(0,0,0,.25)); }
+#pet-follower .pf-emoji svg { width: 56px; height: 56px; display: block; filter: drop-shadow(0 3px 4px rgba(0,0,0,.3)); }
+.pasture-pet svg { width: 64px; height: 64px; display: block; filter: drop-shadow(0 3px 3px rgba(0,0,0,.28)); }
+.prc-emoji svg { width: 48px; height: 48px; display: block; margin: 0 auto; }
+.prc-emoji.silhouette svg { filter: grayscale(1) brightness(0); opacity: .45; }
+.prog-avatar svg { width: 56px; height: 56px; display: block; }
+.pet-current-emoji svg { width: 88px; height: 88px; display: block; }
+
+/* ---- Realistic wax seals (badges) ---- */
+.seal {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 58px; height: 58px;
+    border-radius: 47% 53% 52% 48% / 51% 46% 54% 49%;
+    background:
+        radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.12) 26%, rgba(0,0,0,0) 40%),
+        radial-gradient(circle at 70% 78%, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0) 55%),
+        var(--seal-color, #b3372f);
+    box-shadow:
+        inset 0 2px 6px rgba(255,255,255,0.35),
+        inset 0 -4px 8px rgba(0,0,0,0.35),
+        0 3px 8px rgba(0,0,0,0.35);
+}
+/* scalloped wax edge */
+.seal::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 47% 53% 52% 48% / 51% 46% 54% 49%;
+    background: var(--seal-color, #b3372f);
+    filter: brightness(0.9);
+    z-index: -1;
+    clip-path: polygon(
+        50% 0%, 61% 6%, 74% 3%, 82% 13%, 95% 17%, 96% 31%, 100% 43%,
+        94% 55%, 97% 69%, 86% 78%, 82% 91%, 68% 92%, 57% 100%,
+        45% 94%, 32% 97%, 24% 87%, 11% 83%, 9% 69%, 2% 58%,
+        7% 45%, 3% 32%, 13% 23%, 17% 10%, 31% 8%, 41% 2%
+    );
+}
+/* embossed inner ring */
+.seal-inner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    border: 2px solid rgba(0,0,0,0.25);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,0.35), 0 1px 0 rgba(255,255,255,0.25);
+    font-size: 22px;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.4));
+}
+.seal.red    { --seal-color: #a83232; }
+.seal.gold   { --seal-color: #c9932a; }
+.seal.green  { --seal-color: #3d7a45; }
+.seal.blue   { --seal-color: #2f5e8f; }
+.seal.orange { --seal-color: #c2622c; }
+.seal.purple { --seal-color: #6d4a8c; }
+.seal.locked { --seal-color: #6b7280; filter: saturate(0.25) brightness(0.85); }
+.seal.locked .seal-inner { color: transparent; }
+
+.badge-card .seal { margin: 0 auto 6px; width: 52px; height: 52px; }
+.badge-card .seal-inner { width: 40px; height: 40px; font-size: 20px; }
+
+/* Seal wall on the Progress page */
+.seal-wall { margin-top: 26px; }
+.seal-wall-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.seal-count { font-size: 0.85rem; opacity: 0.7; }
+.seal-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 14px;
+}
+.seal-cell { text-align: center; }
+.seal-cell .seal { width: 60px; height: 60px; }
+.seal-cell.earned .seal { animation: sealPop 0.5s ease; }
+@keyframes sealPop { 0% { transform: scale(0.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.seal-cell-name {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    opacity: 0.85;
+}
+.seal-cell.missing .seal-cell-name { opacity: 0.45; }
+
+/* ============== BIG RESULTS DIALOG (Master run, missions) ============== */
+.modal-content h2 {
+    font-size: 2rem;
+    margin-bottom: 0.8rem;
+}
+.results-msg {
+    font-size: 1.25rem;
+    line-height: 1.5;
+    margin: 0.6rem 0 1rem;
+}
+.results-stats {
+    font-size: 1.2rem;
+    line-height: 1.9;
+    background: rgba(255,255,255,0.05);
+    border-radius: 10px;
+    padding: 0.8rem 1.2rem;
+    margin: 1rem 0;
+}
+.results-stats b { font-size: 1.3rem; }
+.results-btns {
+    display: flex;
+    gap: 0.8rem;
+    justify-content: center;
+    margin-top: 1.2rem;
+}
+.results-btns .btn {
+    font-size: 1.15rem;
+    padding: 0.7rem 1.6rem;
+}
+/* ========================================================== */
+
+/* ---- Bible Quiz question list ---- */
+#bible-qbox {
+    margin: 0 auto 18px;
+    max-width: 860px;
+    background: linear-gradient(135deg, rgba(255, 244, 214, 0.10), rgba(120, 80, 200, 0.10));
+    border: 1px solid rgba(255, 214, 130, 0.35);
+    border-radius: 14px;
+    padding: 14px 18px;
+    text-align: left;
+}
+#bible-qbox.hidden { display: none; }
+.bible-q-title {
+    font-weight: 700;
+    color: #ffd67a;
+    margin-bottom: 8px;
+    font-size: 1.02em;
+}
+.bible-q-item {
+    padding: 4px 6px;
+    border-radius: 8px;
+    color: #e8e2d0;
+    font-size: 0.95em;
+    transition: background 0.25s, color 0.25s;
+}
+.bible-q-item.done {
+    color: #7dd87d;
+    background: rgba(80, 200, 120, 0.10);
+}
+.bible-q-check { font-weight: 700; }
+
+/* ===== Bible Quiz — multiple choice mode ===== */
+#bible-quiz-mode {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 18px 20px 26px;
+}
+#bible-quiz-mode .bq-progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+#bible-quiz-mode .bq-progress-bar {
+    flex: 1;
+    height: 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+}
+#bible-quiz-mode .bq-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #f6c344, #f79d2c);
+    transition: width 0.35s ease;
+}
+#bible-quiz-mode .bq-progress-label {
+    font-weight: 700;
+    color: #cfd8e3;
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+#bible-quiz-mode .bq-score {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+#bible-quiz-mode .bq-score .chip {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    padding: 5px 14px;
+    font-size: 0.85rem;
+    color: #dfe7f0;
+}
+#bible-quiz-mode .bq-question-card {
+    background: linear-gradient(160deg, rgba(46, 62, 92, 0.85), rgba(30, 41, 61, 0.9));
+    border: 1px solid rgba(120, 160, 220, 0.35);
+    border-radius: 16px;
+    padding: 26px 28px;
+    margin-bottom: 18px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+#bible-quiz-mode .bq-qtext {
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1.45;
+    text-align: center;
+}
+#bible-quiz-mode .bq-qnum {
+    display: inline-block;
+    background: rgba(246, 195, 68, 0.18);
+    color: #f6c344;
+    border: 1px solid rgba(246, 195, 68, 0.4);
+    border-radius: 999px;
+    padding: 3px 12px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    margin-bottom: 12px;
+}
+#bible-quiz-mode .bq-hint {
+    text-align: center;
+    color: #8a93a6;
+    font-size: 12px;
+    margin-top: 10px;
+}
+#bible-quiz-mode .bq-streak.hot {
+    background: linear-gradient(135deg, #ff9a3d, #ff5e3a);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(255, 94, 58, 0.45);
+    animation: bq-streak-pulse 1s ease infinite;
+}
+@keyframes bq-streak-pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.07); }
+}
+#bible-quiz-mode .bq-option:focus-visible {
+    outline: 2px solid #ffd54a;
+    outline-offset: 2px;
+}
+#bible-quiz-mode .bq-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+@media (max-width: 640px) {
+    #bible-quiz-mode .bq-options { grid-template-columns: 1fr; }
+}
+#bible-quiz-mode .bq-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 12px;
+    color: #eaf1f8;
+    font-size: 1.02rem;
+    font-weight: 600;
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+#bible-quiz-mode .bq-option:hover:not(:disabled) {
+    background: rgba(120, 170, 255, 0.16);
+    border-color: rgba(120, 170, 255, 0.5);
+    transform: translateY(-1px);
+}
+#bible-quiz-mode .bq-option:disabled { cursor: default; opacity: 0.85; }
+#bible-quiz-mode .bq-option .bq-letter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    font-weight: 800;
+    font-size: 0.9rem;
+}
+#bible-quiz-mode .bq-option.correct {
+    background: rgba(72, 199, 116, 0.22);
+    border-color: #48c774;
+    color: #d8ffe6;
+}
+#bible-quiz-mode .bq-option.correct .bq-letter { background: #48c774; color: #06341a; }
+#bible-quiz-mode .bq-option.wrong {
+    background: rgba(235, 87, 87, 0.2);
+    border-color: #eb5757;
+    color: #ffd9d9;
+}
+#bible-quiz-mode .bq-option.wrong .bq-letter { background: #eb5757; color: #3d0808; }
+#bible-quiz-mode .bq-feedback {
+    margin-top: 14px;
+    text-align: center;
+    font-weight: 700;
+    min-height: 1.4em;
+}
+#bible-quiz-mode .bq-feedback.good { color: #7de8a2; }
+#bible-quiz-mode .bq-feedback.bad { color: #ff9d9d; }
+#bible-quiz-mode .bq-next-row { text-align: center; margin-top: 14px; }
+#bible-quiz-mode .bq-next-btn {
+    background: linear-gradient(135deg, #4a90e2, #357abd);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 11px 26px;
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.12s ease, filter 0.15s ease;
+}
+#bible-quiz-mode .bq-next-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+#bible-quiz-mode.bq-shake { animation: bq-shake 0.4s ease; }
+@keyframes bq-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-7px); }
+    50% { transform: translateX(7px); }
+    75% { transform: translateX(-4px); }
+}
+
+/* ===== Rising car intro ===== */
+.car-intro {
+    position: fixed; inset: 0; z-index: 3000;
+    background: #10131a;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    animation: carIntroFade 0.6s ease 2.2s forwards;
+    pointer-events: none;
+}
+.car-intro-road {
+    position: relative; width: 100%; height: 140px;
+    border-top: 4px dashed #3a4152;
+    background: repeating-linear-gradient(90deg, #1a1f2b 0 60px, #10131a 60px 120px);
+    overflow: hidden;
+}
+.car-intro-car {
+    position: absolute; left: -120px; bottom: 24px; font-size: 72px;
+    filter: drop-shadow(0 6px 12px rgba(0,0,0,.6));
+    animation: carIntroDrive 1.8s cubic-bezier(.25,.6,.35,1) forwards;
+}
+.car-intro-logo {
+    position: absolute; top: 38%; left: 50%; transform: translate(-50%,-50%);
+    font-family: 'Poppins', sans-serif; font-size: 42px; font-weight: 600; color: #fff;
+    opacity: 0; animation: carIntroLogo 0.8s ease 0.9s forwards;
+}
+.car-intro-logo span { color: #4da3ff; }
+.car-intro-logo small { font-size: 16px; color: #9aa4b5; margin-left: 8px; }
+@keyframes carIntroDrive {
+    0%   { left: -120px; transform: scaleX(-1); }
+    60%  { transform: scaleX(-1) translateY(-6px); }
+    100% { left: 50%; transform: scaleX(-1) translateX(-50%); }
+}
+@keyframes carIntroLogo { to { opacity: 1; } }
+@keyframes carIntroFade { to { opacity: 0; visibility: hidden; } }
+
+/* ===== Landing: supported browsers ===== */
+.landing-browsers { margin: 34px 0 10px; }
+.landing-browsers h3 { color: #fff; font-size: 20px; margin-bottom: 14px; }
+.landing-browser-row { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; }
+.landing-browser { display: flex; flex-direction: column; align-items: center; gap: 6px; color: #cfd6e4; font-size: 13px; }
+.landing-browser i { font-size: 44px; color: #4da3ff; transition: transform .2s; }
+.landing-browser:hover i { transform: translateY(-4px); }
+.landing-browser-note { color: #8b93a7; font-size: 13px; margin-top: 12px; }

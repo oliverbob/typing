@@ -70,7 +70,7 @@ from starlette.requests import Request
 async def no_cache_assets(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path in ("/", "/app.js", "/app.css", "/home.css") or path.endswith(".html"):
+    if path in ("/", "/app.js", "/app.css", "/home.css", "/pets.js") or path.endswith(".html"):
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
 
@@ -734,6 +734,11 @@ def app_js():
 @app.get("/home.css")
 def home_css():
     return FileResponse(STATIC_DIR / "home.css", media_type="text/css")
+
+
+@app.get("/pets.js")
+def pets_js():
+    return FileResponse(STATIC_DIR / "pets.js", media_type="application/javascript")
 
 
 @app.get("/api/themes")

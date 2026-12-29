@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tryAgainBtn = document.getElementById('try-again-btn');
     const nextLessonBtn = document.getElementById('next-lesson-btn');
     const tryHardBtn = document.getElementById('try-hard-btn');
+    const resultsHomeBtn = document.getElementById('results-home-btn');
     const hourHand = document.getElementById('hour-hand');
     const minuteHand = document.getElementById('minute-hand');
     const secondHand = document.getElementById('second-hand');
@@ -21,6 +22,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const toastNotification = document.getElementById('toast-notification');
     const toastIcon = document.getElementById('toast-icon');
     const toastMessage = document.getElementById('toast-message');
+
+    // Timed-test support
+    let testDurationMs = 0;
+    let testDeadlineAt = 0;
+    setInterval(() => {
+        if (testDeadlineAt && state.isTestRunning && Date.now() >= testDeadlineAt) {
+            testDeadlineAt = 0;
+            if (state.activeLesson && state.activeLesson.isMaster) {
+                const ri = (masterGet(MASTER_KEY + '.round', 1) || 1) - 1;
+                masterFail(`\u23F1 Time's up on ${MASTER_ROUNDS[ri] ? MASTER_ROUNDS[ri].name : 'the round'}! The clock is merciless.`, ri);
+            } else {
+                endTestEarly();
+            }
+        }
+    }, 250);
 
     // --- v2 additions: progress widget, coach, user ---
     const coachBtn = document.getElementById('coach-btn');
@@ -114,8 +130,27 @@ document.addEventListener('DOMContentLoaded', () => {
         toastNotification.classList.add(type);
         toastIcon.classList.add('fas', type === 'success' ? 'fa-check-circle' : 'fa-exclamation-triangle', type);
         toastNotification.classList.add('show');
-        toastTimeout = setTimeout(() => { toastNotification.classList.remove('show'); }, 4000);
+        toastTimeout = setTimeout(() => { toastNotification.classList.remove('show'); }, 6000);
     }
+
+    // Dismiss button on the toast banner.
+    (function () {
+        const closeBtn = document.getElementById('toast-close');
+        if (closeBtn) closeBtn.addEventListener('click', () => {
+            clearTimeout(toastTimeout);
+            toastNotification.classList.remove('show');
+        });
+    })();
+
+    // Keep the toast out of the way while a modal (results, shop, etc.) is open,
+    // so it can never overlap or be overlapped by dialogs.
+    const _modalObserver = new MutationObserver(() => {
+        const anyModalOpen = document.querySelector(
+            '.modal-overlay:not(.hidden), #results-modal:not(.hidden), .modal:not(.hidden)'
+        );
+        document.body.classList.toggle('modal-open', !!anyModalOpen);
+    });
+    _modalObserver.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
     function initAudioContext() {
         try {
@@ -244,6 +279,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ];
 
     function startLesson(lesson) {
+        const qbox0 = document.getElementById('bible-qbox'); if (qbox0) qbox0.classList.add('hidden');
         state.activeLesson = lesson;
         state.text = lessonTextFor(lesson, state.currentLessonIndex);
         state.input = "";
@@ -252,6 +288,7 @@ document.addEventListener('DOMContentLoaded', () => {
         sessionStartMs = null;
         comboCount = 0; prevInputLen = 0;
         lastWpmMilestone = 0; accWarned = false;
+        testDurationMs = 0; testDeadlineAt = 0;
         if (comboDisplayEl) comboDisplayEl.classList.add('hidden');
         lessonTitleEl.textContent = lesson.title;
         const eff = effectiveTargets(lesson);
@@ -287,7 +324,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderText() {
         const textChars = state.text.split('');
-        const inputChars = state.input.split('');
+        let inputChars = state.input.split('');
+        // Puzzle mode: render completed words as fully correct (they were
+        // typed correctly); the scramble shows through only where not yet solved.
+        if (state.activeLesson && state.activeLesson.isPuzzle && puzzleShadow.done > 0) {
+            const words = state.text.split(' ');
+            let pos = 0;
+            for (let w = 0; w < puzzleShadow.done && w < words.length; w++) {
+                // Mark every char of this word as typed correctly.
+                for (let c = pos; c < pos + words[w].length && c < inputChars.length; c++) {
+                    inputChars[c] = words[w][c - pos];
+                }
+                pos += words[w].length + 1; // + space
+            }
+        }
         const htmlElements = [];
         function escapeHtml(char) { if (char === '<') return '&lt;'; if (char === '>') return '&gt;'; if (char === '&') return '&amp;'; return char; }
         let hintFrom = -1, hintTo = -1;
@@ -308,6 +358,110 @@ document.addEventListener('DOMContentLoaded', () => {
         textDisplayEl.innerHTML = htmlElements.join('');
     }
 
+    // ---- Top Problem Keys: track which keys are hardest to hit ----
+    function problemKeys() {
+        try { return JSON.parse(localStorage.getItem('typing.problem_keys') || '{}'); } catch (e) { return {}; }
+    }
+    function saveProblemKeys(m) { try { localStorage.setItem('typing.problem_keys', JSON.stringify(m)); } catch (e) {} }
+    function trackProblemKey(ch) {
+        if (!ch || /\s/.test(ch)) return;
+        const m = problemKeys();
+        const k = ch.toLowerCase();
+        m[k] = (m[k] || 0) + 1;
+        saveProblemKeys(m);
+    }
+    function resetProblemKeys() {
+        saveProblemKeys({});
+        renderProblemKeys();
+        if (typeof toast === 'function') toast('Problem keys reset ✨');
+    }
+    // Build a drill lesson around the worst keys: a word for each miss-heavy key.
+    function problemKeysLesson(keys) {
+        const rows = 'qwertyuiopasdfghjklzxcvbnm'.split('');
+        const words = [];
+        keys.forEach(k => {
+            const i = rows.indexOf(k);
+            const w = i >= 0 ? rows[(i + 7) % rows.length] : 's';
+            words.push(k + k + w + k + ' ' + w + k + w + k);
+        });
+        const text = words.slice(0, 6).join(' ').trim();
+        return {
+            title: '🎯 Problem Keys Practice',
+            quest: 'Special drill for your trickiest keys: ' + keys.join(', ').toUpperCase() + '. Eyes on these fingers!',
+            text: text,
+            targetWpm: 15, targetAcc: 95,
+            isChallenge: true, problemDrill: true,
+        };
+    }
+    function startProblemKeysPractice() {
+        const top = Object.entries(problemKeys()).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0]);
+        if (!top.length) return;
+        const hs = document.getElementById('home-screen');
+        if (hs) hs.classList.add('home-hidden');
+        const cont = document.querySelector('.container');
+        if (cont) cont.classList.remove('home-hidden');
+        startLesson(problemKeysLesson(top));
+    }
+
+    // Puzzle input: the player types the ANSWER words while the screen shows
+    // the scrambled text. state.input is kept as a "mirror" of completed
+    // progress so the existing WPM/accuracy/progress machinery works.
+    function handlePuzzleInput(newVal) {
+        const ans = puzzleCurrentAnswer();
+        const scrambledWords = state.text.split(' ');
+        const done = puzzleShadow.done;
+        // Validate: every char must match the answer prefix.
+        let ok = true;
+        for (let i = 0; i < newVal.length && i < ans.length; i++) {
+            if (newVal[i] !== ans[i]) { ok = false; break; }
+        }
+        if (newVal.length > ans.length) ok = false;
+        if (!ok) {
+            // Keep only the longest valid prefix.
+            let cut = 0;
+            while (cut < newVal.length && cut < ans.length && newVal[cut] === ans[cut]) cut++;
+            inputFieldEl.value = newVal.slice(0, cut);
+            if (cut < newVal.length) {
+                comboCount = 0; updateComboDisplay();
+                tomReact('typo'); playFailSound();
+                trackProblemKey(ans[cut]);
+            }
+        } else {
+            puzzleShadow.typed = newVal;
+        }
+        // Did they just complete the current word?
+        const completed = puzzleShadow.typed.length === ans.length && puzzleShadow.typed === ans && newVal.length === ans.length;
+        if (completed) {
+            puzzleShadow.done++;
+            puzzleShadow.typed = '';
+            if (typeof coinsAdd === 'function') coinsAdd(2);
+            if (typeof playBadgeSound === 'function') playBadgeSound();
+        }
+        // Mirror state.input: completed words fully, current word partially.
+        let mirror = '';
+        for (let w = 0; w < puzzleShadow.done; w++) {
+            if (mirror) mirror += ' ';
+            mirror += scrambledWords[w] || 'x'.repeat((puzzleShadow.words[w] || '').length);
+        }
+        if (puzzleShadow.done < scrambledWords.length && puzzleShadow.typed.length) {
+            if (mirror) mirror += ' ';
+            mirror += 'x'.repeat(puzzleShadow.typed.length);
+        }
+        state.input = mirror;
+        renderText(); updateStats();
+        if (puzzleIsComplete()) {
+            // Fill the remaining scramble so progress reads 100%.
+            let full = '';
+            for (let w = 0; w < scrambledWords.length; w++) full += (w ? ' ' : '') + scrambledWords[w];
+            state.input = full;
+            renderText();
+            state.isTestRunning = false;
+            inputFieldEl.blur();
+            updateProgressPie(100);
+            showResults();
+        }
+    }
+
     function handleInput() {
         if (!state.isTestRunning && inputFieldEl.value.length > 0) { state.isTestRunning = true; state.startTime = new Date(); sessionStartMs = Date.now(); comboCount = 0; prevInputLen = 0; }
         const al0 = state.activeLesson;
@@ -317,8 +471,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (v0[i] !== state.text[i]) { pitFall(i); return; }
             }
         }
+        if (al0 && al0.lava) {
+            const v1 = inputFieldEl.value;
+            for (let i = 0; i < v1.length; i++) {
+                if (v1[i] !== state.text[i]) { lavaFall(i); return; }
+            }
+        }
         const newVal = inputFieldEl.value;
         if (newVal.length === 0) hintUsed = false;
+        const alP = state.activeLesson;
+        if (alP && alP.isPuzzle) {
+            handlePuzzleInput(newVal);
+            return;
+        }
         state.input = newVal; renderText(); updateStats();
         updatePlayerRunner();
         // Combo tracking: consecutive correct keystrokes
@@ -329,10 +494,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (comboCount > maxCombo) maxCombo = comboCount;
                 updateComboDisplay();
                 if (comboCount % 10 === 0) comboMilestone();
+                if (typeof coinsAdd === 'function') coinsAdd(1); // 1 coin per correct keystroke
             } else {
                 comboCount = 0;
                 updateComboDisplay();
                 if (state.isTestRunning) tomReact('typo');
+                trackProblemKey(state.text[idx]);
             }
         } else if (newVal.length < prevInputLen) {
             // Backspace: praise only when removing a character that was wrong.
@@ -343,7 +510,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         prevInputLen = newVal.length;
         if (state.text.length > 0) updateProgressPie((state.input.length / state.text.length) * 100);
-        if (state.input.length >= state.text.length) { state.isTestRunning = false; inputFieldEl.blur(); showResults(); }
+        if (state.input.length >= state.text.length) {
+            if (state.activeLesson && state.activeLesson.isMaster) { masterCompleteRound(); return; }
+            if (state.activeLesson && state.activeLesson.isTest) { testDeadlineAt = 0; endTestEarly(); return; }
+            state.isTestRunning = false; inputFieldEl.blur(); showResults();
+        }
     }
 
     // ---- Pit mode: cross the pits, wrong letter = fall ----
@@ -401,6 +572,58 @@ document.addEventListener('DOMContentLoaded', () => {
         resultsMessageEl.className = 'pass';
     }
 
+    // ---- Lava Leap: second runner — hop the lava rocks, wrong letter = scorch ----
+    const lavaState = { active: false, lives: 3, hops: 0, total: 0, lesson: null };
+    const lavaHud = document.createElement('div');
+    lavaHud.id = 'lava-hud';
+    lavaHud.className = 'hidden';
+    textDisplayEl.parentNode.insertBefore(lavaHud, textDisplayEl);
+    function lavaRender() {
+        lavaHud.innerHTML = `<span class="pit-lives">${'\u{1FAA8}'.repeat(lavaState.lives)}${'\u{1F525}'.repeat(3 - lavaState.lives)}</span>` +
+            `<span class="pit-score">Rocks cleared: ${lavaState.hops}/${lavaState.total}</span>`;
+    }
+    function lavaStart() {
+        const words = Array.from({ length: 12 }, () => pick(LAVA_WORDS));
+        const sentences = [];
+        for (let i = 0; i < 6; i++) sentences.push(words.slice(i * 2, i * 2 + 2).join(' ') + '.');
+        const text = sentences.join(' ');
+        lavaState.active = true; lavaState.lives = 3; lavaState.hops = 0;
+        lavaState.total = sentences.length;
+        lavaState.lesson = {
+            title: '\u{1F30B} Lava Leap', quest: '', text: text,
+            targetWpm: 1000, targetAcc: 100, isChallenge: true, lava: true,
+        };
+        lavaRender();
+        lavaHud.classList.remove('hidden');
+        startLesson(lavaState.lesson);
+    }
+    const LAVA_WORDS = ['lava','ember','flame','stone','leap','hop','ash','rock','heat','magma','crater','spark','blaze','steam','boulder','glim','char','sear','ridge','molten','cinder','scorch','vault','spring','dodge','surge','burst','flare','cliff','ledge'];
+    function lavaFall(idx) {
+        lavaState.lives--;
+        playFailSound();
+        lavaHud.classList.add('shake');
+        setTimeout(() => lavaHud.classList.remove('shake'), 350);
+        inputFieldEl.value = inputFieldEl.value.slice(0, idx);
+        state.input = inputFieldEl.value;
+        prevInputLen = state.input.length;
+        renderText();
+        lavaRender();
+        gemmaSpeak(pick(['Ouch — hot lava!', 'Scorched!', 'Watch the flame!']), { duration: 2500 });
+        if (lavaState.lives <= 0) {
+            state.isTestRunning = false;
+            inputFieldEl.blur();
+            setTimeout(showResults, 350);
+        }
+    }
+    function lavaWin() {
+        lavaState.active = false;
+        playSuperStarSound();
+        resultsMessageEl.textContent = lavaState.lives === 3
+            ? 'You leaped every lava rock without a single scorch! Flawless! \u{1F30B}'
+            : `You cleared all ${lavaState.total} lava rocks with ${lavaState.lives} boot${lavaState.lives === 1 ? '' : 's'} to spare! \u{1F30B}`;
+        resultsMessageEl.className = 'pass';
+    }
+
     // ---- Tom's pet: practice XP grows it through stages ----
     const PET_STAGES = [
         { min: 0,    emoji: '🥚', name: "Tom's Egg" },
@@ -410,6 +633,37 @@ document.addEventListener('DOMContentLoaded', () => {
         { min: 1200, emoji: '🐅', name: 'Tiger' },
         { min: 2000, emoji: '🦄', name: 'Mythic Pal' },
     ];
+    const PET_SPECIES = [
+        { id: 'cat',     name: "Tom's Kitty",  cost: 0,   rarity: 'COMMON',    names: ["Tom's Egg", 'Hatchling', 'Kitty', 'Jungle Cat', 'Tiger', 'Mythic Cat'], emojis: ['\u{1F95A}', '\u{1F423}', '\u{1F431}', '\u{1F408}', '\u{1F405}', '\u{1F431}'] },
+        { id: 'bunny',   name: 'Hopper',       cost: 60,  rarity: 'COMMON',    names: ['Egg', 'Baby Bunny', 'Bunny', 'Fast Hopper', 'Moon Rabbit', 'Celestial Rabbit'], emojis: ['\u{1F95A}', '\u{1F423}', '\u{1F430}', '\u{1F407}', '\u{1F430}', '\u{1F430}'] },
+        { id: 'dog',     name: 'Woofster',     cost: 80,  rarity: 'RARE',      names: ['Egg', 'Puppy', 'Doggy', 'Good Boy', 'Wolf Dog', 'Alpha Wolf'], emojis: ['\u{1F95A}', '\u{1F423}', '\u{1F436}', '\u{1F415}', '\u{1F43A}', '\u{1F43A}'] },
+        { id: 'fox',     name: 'Swiftfox',     cost: 100, rarity: 'RARE',      names: ['Egg', 'Kit', 'Fox', 'Silver Fox', 'Arctic Fox', 'Spirit Fox'], emojis: ['\u{1F95A}', '\u{1F423}', '\u{1F98A}', '\u{1F98A}', '\u{1F98A}', '\u{1F98A}'] },
+        { id: 'panda',   name: 'Bamboo',       cost: 150, rarity: 'EPIC',      names: ['Egg', 'Cub', 'Panda', 'Big Panda', 'Kung Fu Panda', 'Golden Panda'], emojis: ['\u{1F95A}', '\u{1F423}', '\u{1F43C}', '\u{1F43C}', '\u{1F43C}', '\u{1F43C}'] },
+        { id: 'unicorn', name: 'Stardust',     cost: 200, rarity: 'LEGENDARY', names: ['Egg', 'Foal', 'Baby Unicorn', 'Unicorn', 'Magic Unicorn', 'Celestial Unicorn'], emojis: ['\u{1F95A}', '\u{1F423}', '\u{1F984}', '\u{1F984}', '\u{1F984}', '\u{1F984}'] },
+        { id: 'dragon',  name: 'Ember',        cost: 250, rarity: 'LEGENDARY', names: ['Egg', 'Hatchling', 'Baby Dragon', 'Young Dragon', 'Fire Dragon', 'Elder Dragon'], emojis: ['\u{1F95A}', '\u{1F423}', '\u{1F409}', '\u{1F409}', '\u{1F432}', '\u{1F432}'] },
+    ];
+    function petsOwned() { const o = storeGet('typing.pets.owned', null); return Array.isArray(o) ? o : ['cat']; }
+    function petSpeciesId() { const v = storeGet('typing.pet.species', null); return (v && PET_SPECIES.some(s => s.id === v)) ? v : 'cat'; }
+    function petSpecies() { return PET_SPECIES.find(s => s.id === petSpeciesId()) || PET_SPECIES[0]; }
+    function petStageInfo(stageIdx) {
+        const sp = petSpecies();
+        const base = PET_STAGES[Math.min(stageIdx, PET_STAGES.length - 1)];
+        return { emoji: (sp.emojis && sp.emojis[stageIdx]) || base.emoji, name: (sp.names && sp.names[stageIdx]) || base.name };
+    }
+    function petAdopt(speciesId) {
+        const sp = PET_SPECIES.find(s => s.id === speciesId);
+        if (!sp) return false;
+        const owned = petsOwned();
+        if (owned.includes(speciesId)) { storeSet('typing.pet.species', speciesId); petRender(false); renderPetsPage(); return true; }
+        if (!coinsSpend(sp.cost)) { showToast(`Not enough coins! You need ${sp.cost - coinsGet()} more. \u{1FA99}`, 'error'); playFailSound(); return false; }
+        owned.push(speciesId);
+        storeSet('typing.pets.owned', owned);
+        storeSet('typing.pet.species', speciesId);
+        playBadgeSound(); confettiBurst(60);
+        showToast(`${(sp.emojis && sp.emojis[2]) || '\u{1F43E}'} ${sp.name} adopted and equipped!`, 'success');
+        petRender(false); renderPetsPage();
+        return true;
+    }
     function petGet(key, dflt) { try { const v = localStorage.getItem(key); return v === null ? dflt : +v; } catch (e) { return dflt; } }
     function petStageFor(xp) {
         let idx = 0;
@@ -419,7 +673,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function petRender(celebrate) {
         const xp = petGet('typing.pet.xp', 0);
         const idx = petStageFor(xp);
-        const st = PET_STAGES[idx];
+        const st = petStageInfo(idx);
         const next = PET_STAGES[idx + 1];
         const avatar = document.getElementById('pet-avatar');
         const nameEl = document.getElementById('pet-name');
@@ -443,6 +697,80 @@ document.addEventListener('DOMContentLoaded', () => {
             gemmaSpeak(`My ${PET_STAGES[after].name} evolved!`, { duration: 4000 });
         }
     }
+
+    // ---- Pet follower: the pet follows you around while you type ----
+    let petFollowOn = petGet('typing.pet.follow', 1) === 1;
+    const petFollower = { x: window.innerWidth * 0.7, y: window.innerHeight - 120, flip: false };
+    function petFollowerInit() {
+        const el = document.getElementById('pet-follower');
+        if (el && !el.dataset.wired) {
+            el.dataset.wired = '1';
+            el.addEventListener('click', () => {
+                petRender(false);
+                const stage = petStageInfo(petStageFor(petGet('typing.pet.xp', 0)));
+                gemmaSpeak(`${stage.name} follows you!`, { duration: 2500 });
+                el.style.transition = 'transform 0.3s ease';
+                el.style.setProperty('translate', `${petFollower.x}px ${petFollower.y - 24}px`);
+                setTimeout(() => { el.style.transition = ''; el.style.removeProperty('translate'); }, 350);
+            });
+        }
+    }
+    function petFollowerPlace() {
+        const el = document.getElementById('pet-follower');
+        if (!el) return;
+        const stage = petStageInfo(petStageFor(petGet('typing.pet.xp', 0)));
+        const img = el.querySelector('.pf-emoji');
+        if (img && typeof window.petSpriteSvg === 'function') {
+            const svg = window.petSpriteSvg(petSpeciesId(), petStageFor(petGet('typing.pet.xp', 0)));
+            if (svg && img.dataset.svgKey !== svg) { img.innerHTML = svg; img.dataset.svgKey = svg; }
+        }
+        el.classList.toggle('hidden', !petFollowOn);
+        el.classList.toggle('pf-flip', petFollower.flip);
+        el.style.transform = `translate(${Math.round(petFollower.x)}px, ${Math.round(petFollower.y)}px)`;
+    }
+    // Follow the caret: hop toward the active typing spot, and toward the mouse
+    // when idle, so the pet is always nearby while you type.
+    let petTarget = null; // {x, y} in viewport coords
+    function petCaretTarget() {
+        const el = document.querySelector('#text-display .highlight, #text-display .current, .active-word')
+                || document.getElementById('text-display');
+        const r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        if (r && r.width) return { x: r.left + Math.min(r.width * 0.5, 260), y: Math.min(window.innerHeight - 70, r.bottom + 26) };
+        return null;
+    }
+    function petStep() {
+        if (petFollowOn) {
+            const t = petTarget || petCaretTarget();
+            if (t) {
+                const dx = t.x - petFollower.x, dy = t.y - petFollower.y;
+                const dist = Math.hypot(dx, dy);
+                if (dist > 4) {
+                    const speed = Math.min(14, Math.max(2.2, dist * 0.08)); // glide closer, slower when near
+                    petFollower.x += (dx / dist) * speed;
+                    petFollower.y += (dy / dist) * speed;
+                    if (Math.abs(dx) > 6) { petFollower.flip = dx < 0; petFollowerPlace(); }
+                }
+            }
+            petFollowerPlace();
+        }
+        requestAnimationFrame(petStep);
+    }
+    document.addEventListener('mousemove', (e) => {
+        if (!petFollowOn) return;
+        // gentle curiosity: drift toward the cursor, but stay out of the typing line
+        petTarget = { x: e.clientX + 26, y: Math.min(window.innerHeight - 60, e.clientY + 40) };
+    });
+    function petFollowToggle() {
+        petFollowOn = !petFollowOn;
+        try { localStorage.setItem('typing.pet.follow', petFollowOn ? '1' : '0'); } catch (e) {}
+        const btn = document.getElementById('pet-follow-btn');
+        if (btn) btn.textContent = petFollowOn ? '🐾 Follow: ON' : '🐾 Follow: OFF';
+        petFollowerPlace();
+        showToast(petFollowOn ? 'Your pet will follow you while you type! 🐾' : 'Your pet will stay put. 🏠', 'info');
+    }
+    petFollowerInit();
+    petFollowerPlace();
+    requestAnimationFrame(petStep);
 
     function updateComboDisplay() {
         if (!comboDisplayEl) return;
@@ -553,6 +881,51 @@ document.addEventListener('DOMContentLoaded', () => {
             for (let i = 0; i < state.input.length; i++) { if (state.text[i] === '.' && state.input[i] === '.') c++; }
             if (c !== pitState.crossings) { pitState.crossings = c; pitRender(); }
         }
+        if (lavaState.active) {
+            let c = 0;
+            for (let i = 0; i < state.input.length; i++) { if (state.text[i] === '.' && state.input[i] === '.') c++; }
+            if (c !== lavaState.hops) { lavaState.hops = c; lavaRender(); }
+        }
+    }
+
+    // ---------- Typing Puzzle: type the unscrambled words from memory ----------
+    // The screen shows scrambled letters; the player types the real word.
+    // state.input stays the scrambled target for WPM/progress display; a
+    // shadow buffer holds what the player has typed, validated word by word.
+    let puzzleShadow = { words: [], typed: '', done: 0 };
+    function puzzleStart(lesson) {
+        puzzleShadow.words = (lesson.puzzleWords || []).slice();
+        puzzleShadow.typed = '';
+        puzzleShadow.done = 0;
+    }
+    function puzzleCurrentAnswer() { return puzzleShadow.words[puzzleShadow.done] || ''; }
+    // Validate keystrokes: typing must match the current answer word prefix;
+    // a completed word (space or exact length) advances to the next word.
+    function puzzleAccepts(newVal) {
+        const ans = puzzleCurrentAnswer();
+        if (!ans) return true;
+        const typed = puzzleShadow.typed;
+        // Never allow diverging from the answer.
+        for (let i = 0; i < newVal.length && i < ans.length; i++) {
+            if (newVal[i] !== ans[i]) return false;
+        }
+        if (newVal.length > ans.length) return false;
+        if (newVal.length === ans.length && newVal !== typed && typed.length !== ans.length) {
+            // Word completed exactly -> accept, then advance.
+        }
+        return true;
+    }
+    function puzzleCommit(newVal) {
+        const ans = puzzleCurrentAnswer();
+        if (newVal.length === ans.length && newVal === ans) {
+            puzzleShadow.done++;
+            puzzleShadow.typed = '';
+        } else {
+            puzzleShadow.typed = newVal;
+        }
+    }
+    function puzzleIsComplete() {
+        return puzzleShadow.done >= (puzzleShadow.words || []).length;
     }
 
     function showResults() {
@@ -581,22 +954,56 @@ document.addEventListener('DOMContentLoaded', () => {
             if (strong) stars = 2;
             if (outstanding) stars = 3;
         }
-        renderStars(stars);
+        const lessonIsLearnish = lesson.isLearn || lesson.isChallenge || lesson.isPuzzle;
+        if (!passed || lessonIsLearnish) {
+            if (resultsStarsEl) { resultsStarsEl.innerHTML = ''; resultsStarsEl.style.display = 'none'; }
+        } else {
+            if (resultsStarsEl) resultsStarsEl.style.display = '';
+            renderStars(stars);
+        }
         saveStars(stars);
+        if (passed && typeof coinsAdd === 'function') {
+            const bonus = 20 + stars * 15 + (finalWpm >= eff.wpm * 1.2 ? 15 : 0);
+            coinsAdd(bonus);
+            setTimeout(() => { if (typeof showToast === 'function') showToast(`🪙 +${bonus} coins earned!`, 'success'); }, 400);
+        }
         // Offer a harder challenge when the mission was failed (unless already in Hard).
         if (tryHardBtn) {
             const canSuggestHard = !passed && difficulty !== 'hard' && !lesson.isLearn && !lesson.isChallenge;
             tryHardBtn.classList.toggle('hidden', !canSuggestHard);
         }
-        if (!lesson.pit) petAddXp(passed ? (stars >= 3 ? 60 : stars === 2 ? 40 : 25) : 5);
-        if (lesson.isChallenge && lesson.pit) {
+        if (!lesson.pit && !lesson.lava) petAddXp(passed ? (stars >= 3 ? 60 : stars === 2 ? 40 : 25) : 5);
+        if (lesson.isChallenge && lesson.lava) {
+            const won = lavaState.lives > 0;
+            gameScoreForKey('lava', lavaState.hops);
+            if (won) { lavaWin(); }
+            else { resultsMessageEl.textContent = `The lava got you after ${lavaState.hops} rocks. Stick to the stones — watch those letters!`; resultsMessageEl.className = 'fail'; }
+            petAddXp(won ? 50 : 5);
+            nextLessonBtn.classList.add('hidden');
+        } else if (lesson.isChallenge && lesson.pit) {
             const won = pitState.lives > 0;
+            gameScoreForKey('pit', pitState.crossings);
             if (won) { pitWin(); }
             else { resultsMessageEl.textContent = `You fell into the pit after ${pitState.crossings} crossings. The bridge was there — watch those letters!`; resultsMessageEl.className = 'fail'; }
             petAddXp(won ? 50 : 5);
             nextLessonBtn.classList.add('hidden');
+        } else if (lesson.isChallenge && lesson.isPuzzle) {
+            nextLessonBtn.classList.add('hidden');
+            const lvl = lesson.puzzleLevel || 'normal';
+            gameScoreSubmit('puzzle.' + lvl, finalWpm);
+            if (passed) {
+                if (typeof coinsAdd === 'function') { coinsAdd(lesson.puzzleReward || 30); showToast(`\u{1FA99} +${lesson.puzzleReward || 30} coins — puzzle solved!`, 'success'); }
+                if (typeof petAddXp === 'function') petAddXp(40);
+                resultsMessageEl.textContent = `Puzzle solved! ${lvl.charAt(0).toUpperCase() + lvl.slice(1)} level cleared at ${finalWpm} WPM.`;
+            } else {
+                resultsMessageEl.textContent = `So close! Puzzle target was ${eff.wpm} WPM @ ${eff.acc}%. Unscramble those words!`;
+            }
+            resultsMessageEl.className = passed ? 'pass' : 'fail';
         } else if (lesson.isChallenge) {
             nextLessonBtn.classList.add('hidden');
+            if (lesson.isDaily) gameScoreForKey('daily', finalWpm);
+            if (lesson.isCustom) gameScoreForKey('custom', finalWpm);
+            if (lesson.isCheetahRace) gameScoreForKey('race', finalWpm);
             if (passed) {
                 challengesWon++;
                 if (lesson.isDaily) {
@@ -613,6 +1020,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 resultsMessageEl.textContent = `So close! Target was ${eff.wpm} WPM @ ${eff.acc}%. Take another shot.`;
                 resultsMessageEl.className = 'fail';
             }
+            if (lesson.isGauntlet) {
+                const gIdx = lesson.gauntletRound;
+                gauntletOutcome(lesson, passed, finalWpm, finalAcc);
+                if (passed && gIdx < GAUNTLET.length - 1) {
+                    resultsMessageEl.innerHTML = `${GAUNTLET[gIdx].emoji} <b>${GAUNTLET[gIdx].name}</b> cleared at ${finalWpm} WPM! Ready for the next round?`;
+                    resultsMessageEl.className = 'pass';
+                    nextLessonBtn.textContent = `Next Round \u27A1`;
+                    nextLessonBtn.classList.remove('hidden');
+                    nextLessonBtn.onclick = (ev) => { ev.stopPropagation(); resultsModal.classList.add('hidden'); startGauntlet(gIdx + 1); };
+                } else if (passed) {
+                    resultsMessageEl.innerHTML = `\u{1F3C6} <b>GAUNTLET CONQUERED!</b> ${finalWpm} WPM \u2014 you are an Applied Typing master!`;
+                    nextLessonBtn.classList.add('hidden');
+                } else {
+                    resultsMessageEl.innerHTML = `Target was ${eff.wpm} WPM @ ${eff.acc}%. The gauntlet awaits your rematch!`;
+                    nextLessonBtn.textContent = '\u{1F501} Rematch Round';
+                    nextLessonBtn.classList.remove('hidden');
+                    nextLessonBtn.onclick = (ev) => { ev.stopPropagation(); resultsModal.classList.add('hidden'); startGauntlet(gIdx); };
+                }
+            }
         } else if (lesson.isLearn) {
             if (passed) {
                 markLearnDone(lesson.learnStep);
@@ -621,7 +1047,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? "You've learned every key group — amazing work! 🎓 You finished the course!"
                     : "Great job! Ready for the next keys?";
                 resultsMessageEl.className = 'pass';
-                nextLessonBtn.classList.add('hidden');
+                // Offer to advance to the next step (was: button hidden — dead end)
+                nextLessonBtn.textContent = isLast ? "Finish Course 🎓" : "Next Step →";
+                nextLessonBtn.classList.remove('hidden');
             } else {
                 resultsMessageEl.textContent = `Target was ${eff.wpm} WPM @ ${eff.acc}%. Let's try this step again!`;
                 resultsMessageEl.className = 'fail';
@@ -814,9 +1242,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ---- Difficulty picker: scales mission targets ----
     const DIFFICULTY = {
-        easy:   { wpm: 0.6,  acc: -6 },
-        normal: { wpm: 1.0,  acc: 0 },
-        hard:   { wpm: 1.6,  acc: 3 },
+        easy:    { wpm: 0.6,  acc: -6 },
+        normal:  { wpm: 1.0,  acc: 0 },
+        hard:    { wpm: 1.6,  acc: 3 },
+        extreme: { wpm: 3.0,  acc: 10 },
     };
 
     // Easy mode swaps in short, gentle passages. Each mission has a POOL of
@@ -918,6 +1347,54 @@ document.addEventListener('DOMContentLoaded', () => {
             "Extraordinary vixens jived beneath the waltzing moonlight, their jazzy movements dazzling spectators who forgot to breathe during the bewildering, magnificent finale.",
         ],
     };
+    // Extreme mode: symbol storms, numbers, quotes — maximum chaos per mission.
+    const EXTREME_TEXT = {
+        1: [
+            "asdf jkl; qwer ~/` 1234 !@#$%^&*()_+ |{}[];':\",<.>?/=-0;",
+            "if (x !== y) { return [42, -7.5, 0xDEAD]; } // $1,299.95 < 13.5%",
+            "zzz xxx ccc vvv; the 0x7F byte; ~`!@#$; jinxed fjords & quartz foxes;",
+        ],
+        2: [
+            "The quick brown fox jumps over 47 lazy dogs — BUT can it parse `sudo rm -rf /` at 120 WPM?!",
+            "Waltzing, baffled sphinxes jived (23 times!) beneath #FF00AA while 9.876e-5 mol of xenon quaffed fizzy nectar...",
+            "Pack MY box with 5 dozen LIQUOR JUGS; how vexingly quick daft zebras JUMP over the 42 sleeping vixens?!",
+        ],
+        2: [
+            "The sophisticated critique of juxtapositions (see: fig. 4.2, p. 197) demanded EXTRAORDINARY typographic precision: $1,337.50, 42%, 2026-12-31.",
+            "Ambidextrous bureaucrats synchronized their quantum juxtapositions; the xylophone's jazzy overture (Op. 42, in E♭ minor) baffled every skeptical, sophisticated critic...",
+            "Subversive kaleidoscopic paradoxes of velvety twilight crystallized: 3.5 kg @ $12.75/kg, 42% tax, due 5:30 PM — precision demanded, errors unforgivable!",
+        ],
+        3: [
+            "SELECT * FROM puzzles WHERE rhythm != 'bureaucracy' ORDER BY fjords DESC LIMIT 42; -- parse this, then parse `matrix[i][j] !== null ? a : b`!",
+            "The brazen vixen's fjord-quartz cascade (2026-12-31, 11:59 PM) juxtaposed rhythm & subversive matrices: $1,337.50 !== #FF00AA; 0xDEAD_BEEF >> 2!",
+            "RhythmSequence{42}(labyrinth, paradox, phoenix): fjords & matrices subvert kaleidoscopic subversives — async def quaff(nectar: float = 9.876e-5) -> bool:",
+        ],
+        4: [
+            "The typographer's extraordinary juxtaposition of zephyrs (42%) and fjords demanded Byzantine aphorisms: 'Wherefore, yonder jester?' — invoice #4271, due 2026-12-31 5:30 PM sharp!",
+            "Waltzing sphinxes quoted quadratic aphorisms (x = (-b ± sqrt(b^2-4ac)) / 2a) while jazz quartets improvised Op. 42 above the fog — precision: 99.99%, errors: unforgivable.",
+            "The extraordinary undergraduate's $1,337.50 aphorism about quadratic fjords (see appendix 4.2, p. 197) baffled every skeptical critic: 'Wherefore art thou, yonder jester?'",
+        ],
+        5: [
+            "Dial 555-0198 by 9:30 AM on 2026-12-31; invoice #4271 costs $1,337.50 (NOT $1,373.50!); flight QZ-4271 departs gate 13B at 11:59 PM; tax: 42% of 3.5 kg @ $12.75/kg.",
+            "async def transfer(from_acct, to_acct, amt: float): # $1,337.50 -> #4271 | if amt > 9999.99: raise LimitExceeded('daily cap: 13,370.00') # see 4.2",
+            "Order #8842: 3.5 kg of $12.75 saffron + 42% tax = $5,301.75; due 5:30 PM Feb 29, 2024; ref: 0xDEADBEEF >> 2; verify by 2026-12-31T23:59:00Z.",
+        ],
+        6: [
+            "The wizened judge stroked his silver beard: 'Wherefore art thou, yonder jester?'; she whispered, 'Behold the quartz bracelet — adjust her diamond brooch (Op. 42) with a sly, sardonic grin!'",
+            "Wherefore art thou? — the jester replied: 'Why, everywhere, obviously!' Then: pixies danced (23x), jesters juggled quartz, and every fox waltzed through the bewildering, magnificent finale.",
+            "The wizard asked, 'Wherefore art thou?'; the jester answered, 'Yonder!' — then quoted Byzantine maxims: x = (-b ± sqrt(b^2-4ac)) / 2a, Op. 42, in E♭ minor, at 5:30 PM sharp!",
+        ],
+        7: [
+            "Quick zebras JUMPED over 42 lazy dogs while wizards quaffed fizzy nectar ($12.75/kg, 42% tax) — an extraordinary, jazzy spectacle that baffled every skeptical critic: 'Rhythm sequence labyrinth! Subversive kaleidoscope, paradox & phoenix, fjords & matrices — 0xDEADBEEF >> 2, Op. 42, 2026-12-31, 11:59 PM sharp!'",
+            "The jazz band's performance bewildered critics: pixies danced (23x), jesters juggled quartz, foxes waltzed — while the typographer parsed `if (x !== y) return [42, -7.5];` at 120 WPM: 99.99% accuracy or NOTHING. Invoice #4271: $1,337.50, due 5:30 PM, gate 13B. Go!",
+            "Extraordinary vixens jived beneath waltzing moonlight — dazzling spectators who forgot to breathe — while 9.876e-5 mol of xenon quaffed #FF00AA nectar: juxtapositions (fig. 4.2, p. 197) demanded precision: 3.5 kg @ $12.75/kg + 42% tax; async def quaff() -> bool: return amt > 9999.99. FLAWLESS. GO!",
+        ],
+        8: [
+            "The jazz band's performance bewildered critics: pixies danced (23x), jesters juggled quartz, foxes waltzed — while the typographer parsed `if (x !== y) return [42, -7.5];` at 120 WPM: 99.99% accuracy or NOTHING. Invoice #4271: $1,337.50, due 5:30 PM, gate 13B. Go!",
+            "Extraordinary vixens jived beneath waltzing moonlight — dazzling spectators who forgot to breathe — while 9.876e-5 mol of xenon quaffed #FF00AA nectar: juxtapositions (fig. 4.2, p. 197) demanded precision: 3.5 kg @ $12.75/kg + 42% tax; async def quaff() -> bool: return amt > 9999.99. GO!",
+            "Quick zebras jumped over 42 lazy dogs while wizards quaffed fizzy nectar ($12.75/kg, 42% tax) — an extraordinary spectacle: 'Rhythm sequence labyrinth! 0xDEADBEEF >> 2, Op. 42, 2026-12-31, 11:59 PM sharp!'",
+        ],
+    };
 
     // Learn-mode pools: gentler / tougher practice text per curriculum step.
     // Each step maps to an array of passages; one is picked at random, never
@@ -987,7 +1464,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const pool = LEARN_EASY[step];
                 return pool ? pickPassage(pool, 'learneasy' + step) : lesson.text;
             }
-            if (difficulty === "hard") {
+            if (difficulty === "hard" || difficulty === "extreme") {
                 const pool = LEARN_HARD[step];
                 return pool ? pickPassage(pool, 'learnhard' + step) : lesson.text;
             }
@@ -1006,16 +1483,27 @@ document.addEventListener('DOMContentLoaded', () => {
             const pool = HARD_TEXT[missionNo];
             return pool ? pickPassage(pool, 'hard' + missionNo) : lesson.text;
         }
+        if (difficulty === "extreme") {
+            if (!missionNo) return lesson.text;
+            const pool = EXTREME_TEXT[missionNo];
+            return pool ? pickPassage(pool, 'extreme' + missionNo) : lesson.text;
+        }
         return lesson.text;
     }
     let difficulty = 'normal';
     try { difficulty = localStorage.getItem('typing.difficulty') || 'normal'; } catch (e) {}
     if (!DIFFICULTY[difficulty]) difficulty = 'normal';
     function effectiveTargets(lesson) {
+        // Learn-mode steps are for beginners: their targets are deliberately
+        // low and must NOT be multiplied by the global difficulty setting
+        // (e.g. Extreme x3 turned the 8 WPM first lesson into 24 WPM).
+        if (lesson && lesson.isLearn) {
+            return { wpm: Math.max(5, lesson.targetWpm || 8), acc: Math.min(95, lesson.targetAcc || 89) };
+        }
         const d = DIFFICULTY[difficulty] || DIFFICULTY.normal;
         return {
             wpm: Math.max(5, Math.round((lesson.targetWpm || 0) * d.wpm)),
-            acc: Math.max(80, Math.min(99, Math.round((lesson.targetAcc || 90) + d.acc))),
+            acc: Math.max(80, Math.min(100, Math.round((lesson.targetAcc || 90) + d.acc))),
         };
     }
     function updateDifficultyUI() {
@@ -1033,7 +1521,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // difficulty's text pool and targets — no page reload needed.
             startLesson(lesson);
         }
-        const line = diff === 'hard' ? 'Hard mode! Roar some speed! 🔥' : diff === 'easy' ? 'Easy does it. 🌱' : "Let's type! 🌿";
+        const line = diff === 'extreme' ? 'EXTREME MODE! Symbol storm incoming! ☠️🔥' : diff === 'hard' ? 'Hard mode! Roar some speed! 🔥' : diff === 'easy' ? 'Easy does it. 🌱' : "Let's type! 🌿";
         buddySay(line, 2500);
     }
 
@@ -1051,7 +1539,7 @@ document.addEventListener('DOMContentLoaded', () => {
             levelIconEl.className = 'fas ' + lvl.icon;
             levelNextEl.textContent = lvl.next ? `→ ${lvl.next} WPM` : '→ MAX';
             if (lastLevelName && lastLevelName !== lvl.name) {
-                showToast(`Level up! You're now a ${lvl.name}!`, 'success');
+                showToast(`Level up! You're now ${/^[aeiou]/i.test(lvl.name) ? 'an' : 'a'} ${lvl.name}!`, 'success');
                 gemmaReact('levelup', { level: lvl.name });
             }
             lastLevelName = lvl.name;
@@ -1137,13 +1625,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ============ Jungle buddies: Roary the lion & Bo the warthog ============
     const BUDDY_LINES = {
-        greet: ["A soft hello, friend. Welcome to the jungle.", "Bo says hi... let's type together, nice and calm.", "A new adventure awaits, whenever you're ready.", "Roary & Bo are here to type with you, gently."],
+        greet: ["A big hello, friend! Welcome to the jungle! 🌴", "Bo says hi! Let's type together! 🎉", "A new adventure awaits — yay! 🚀", "Roary & Bo are SO happy to type with you! 💛"],
         cheer: ["That was beautiful typing, friend.", "Bo is doing a little happy wiggle!", "You're a jungle typing legend!", "Well done — that was brilliant!", "The whole savanna is quietly proud of you."],
         encourage: ["Almost! Roary believes in you!", "Bo tripped too — try once more!", "Every typo is just a bump on the trail!", "You've got this, friend. Go again!", "Shake it off — the jungle roots for you!"],
         mission: ["New mission, buddy!", "Onward to the next adventure!", "Bo packed his snacks. Let's move!", "Roary spotted our next challenge!"],
         go: ["Type it out, at your own pace.", "Show them those typing skills, gently.", "Ready when you are.", "Let's go, nice and steady."],
         tickle: ["Hehe, that tickles!", "Roary says: keep typing!", "Bo likes you!", "Less tickling, more typing!"],
-        bo: ["Bo says hi... softly. Shall we type together?", "Bo is rooting for you, very quietly.", "Bo waddled all this way just to cheer you on.", "Bo believes in you. Gently, one keystroke at a time.", "Bo says: no rush, friend. Typing is nice and slow.", "Bo tripped over a root... he's okay, really. Let's keep going softly."]
+        bo: ["Bo says HI HI! Let's type together! 🐗", "Bo is SO happy you're here!", "Bo waddled all this way just to cheer for you!", "Bo believes in you — one keystroke at a time!", "Bo says: go go go, friend! You've got this!", "Bo tripped over a root... wheee! Still happy! 🎉"]
     };
     function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
@@ -1244,17 +1732,40 @@ document.addEventListener('DOMContentLoaded', () => {
         resultsStarsEl.innerHTML = html;
     }
 
-    // ---- Badges / achievements ----
+    // ---- Badges / achievements (wax seals) ----
     const BADGES = [
-        { id: 'first', emoji: '🌱', name: 'First Steps', desc: 'Finish your first mission', test: p => (p.total_sessions || 0) >= 1 },
-        { id: 'speed', emoji: '⚡', name: 'Speed Demon', desc: 'Reach 40+ WPM', test: p => (p.best_wpm || 0) >= 40 },
-        { id: 'sharp', emoji: '🎯', name: 'Sharpshooter', desc: 'Hit 98%+ accuracy', test: p => (p.best_accuracy || 0) >= 98 },
-        { id: 'combo', emoji: '🔥', name: 'Combo King', desc: 'Reach a 30-key combo', test: () => maxCombo >= 30 },
-        { id: 'streak', emoji: '📅', name: 'On a Roll', desc: 'Practice 3 days in a row', test: p => (p.streak_days || 0) >= 3 },
-        { id: 'explorer', emoji: '🗺️', name: 'Explorer', desc: 'Pass 4 missions', test: p => countPassed(p) >= 4 },
-        { id: 'champion', emoji: '👑', name: 'Jungle Champion', desc: 'Pass every mission', test: p => countPassed(p) >= lessons.length },
-        { id: 'challenge', emoji: '🏆', name: 'Fearless', desc: 'Beat a Tom challenge', test: () => challengesWon >= 1 },
+        { id: 'first',     emoji: '🌱', name: 'First Steps',      desc: 'Finish your first mission',            color: 'green',  test: p => (p.total_sessions || 0) >= 1 },
+        { id: 'speed',     emoji: '⚡', name: 'Speed Demon',      desc: 'Reach 40+ WPM',                        color: 'gold',   test: p => (p.best_wpm || 0) >= 40 },
+        { id: 'speed2',    emoji: '🚀', name: 'Rocket Fingers',   desc: 'Reach 60+ WPM',                        color: 'gold',   test: p => (p.best_wpm || 0) >= 60 },
+        { id: 'sharp',     emoji: '🎯', name: 'Sharpshooter',     desc: 'Hit 98%+ accuracy',                    color: 'red',    test: p => (p.best_accuracy || 0) >= 98 },
+        { id: 'combo',     emoji: '🔥', name: 'Combo King',       desc: 'Reach a 30-key combo',                 color: 'orange', test: () => maxCombo >= 30 },
+        { id: 'combo2',    emoji: '💫', name: 'Combo Master',     desc: 'Reach a 60-key combo',                 color: 'orange', test: () => maxCombo >= 60 },
+        { id: 'streak',    emoji: '📅', name: 'On a Roll',        desc: 'Practice 3 days in a row',             color: 'blue',   test: p => (p.streak_days || 0) >= 3 },
+        { id: 'streak2',   emoji: '🗓️', name: 'Iron Will',        desc: 'Practice 7 days in a row',             color: 'blue',   test: p => (p.streak_days || 0) >= 7 },
+        { id: 'explorer',  emoji: '🗺️', name: 'Explorer',         desc: 'Pass 4 missions',                      color: 'green',  test: p => countPassed(p) >= 4 },
+        { id: 'explorer2', emoji: '🧭', name: 'Pathfinder',       desc: 'Pass 8 missions',                      color: 'green',  test: p => countPassed(p) >= 8 },
+        { id: 'champion',  emoji: '👑', name: 'Jungle Champion',  desc: 'Pass every mission',                   color: 'gold',   test: p => countPassed(p) >= lessons.length },
+        { id: 'challenge', emoji: '🏆', name: 'Fearless',         desc: 'Beat a Tom challenge',                 color: 'gold',   test: () => challengesWon >= 1 },
+        { id: 'puzzler',   emoji: '🧩', name: 'Puzzler',          desc: 'Solve an Easy puzzle',                 color: 'purple', test: p => bestGameScore('puzzle.easy') > 0 },
+        { id: 'puzzler2',  emoji: '🎖️', name: 'Riddle Master',    desc: 'Solve a Normal puzzle',                color: 'purple', test: p => bestGameScore('puzzle.normal') > 0 },
+        { id: 'puzzler3',  emoji: '🦉', name: 'Enigma Breaker',   desc: 'Solve a Hard puzzle',                  color: 'purple', test: p => bestGameScore('puzzle.hard') > 0 },
+        { id: 'learner',   emoji: '🎓', name: 'Scholar',          desc: 'Finish 3 learn-to-type steps',         color: 'blue',   test: p => learnStepsDone() >= 3 },
+        { id: 'learner2',  emoji: '📚', name: 'Bookworm',         desc: 'Finish all learn-to-type steps',       color: 'blue',   test: p => learnStepsDone() >= CURRICULUM.length },
+        { id: 'catcher',   emoji: '🍎', name: 'Word Catcher',     desc: 'Score 20+ in Word Catcher',           color: 'red',    test: p => bestGameScore('catcher') >= 20 },
+        { id: 'rain',      emoji: '🌧️', name: 'Storm Dodger',     desc: 'Score 20+ in Word Rain',              color: 'blue',   test: p => bestGameScore('rain') >= 20 },
+        { id: 'cheetah',   emoji: '🐆', name: 'Cheetah Speed',    desc: 'Score 30+ in the Cheetah Race',       color: 'gold',   test: p => bestGameScore('race') >= 30 },
+        { id: 'lava',      emoji: '🌋', name: 'Lava Leaper',      desc: 'Cross 15 rocks in Lava Leap',         color: 'red',    test: p => bestGameScore('lava') >= 15 },
+        { id: 'pit',       emoji: '🕳️', name: 'Pit Hopper',       desc: 'Cross 15 pits in Pit Run',            color: 'red',    test: p => bestGameScore('pit') >= 15 },
+        { id: 'coins',     emoji: '🪙', name: 'Treasure Hoard',   desc: 'Hold 300 coins at once',              color: 'gold',   test: p => coinsGet() >= 300 },
+        { id: 'time',      emoji: '⏳', name: 'Dedicated',        desc: 'Practice for 30 minutes total',        color: 'blue',   test: p => (p.total_practice_seconds || 0) >= 1800 },
+        { id: 'daily',     emoji: '🌞', name: 'Early Bird',       desc: 'Finish a Daily Challenge',            color: 'gold',   test: p => bestGameScore('daily') > 0 },
     ];
+    function bestGameScore(k) {
+        try { return JSON.parse(localStorage.getItem('typing.games.best') || '{}')[k] || 0; } catch (e) { return 0; }
+    }
+    function learnStepsDone() {
+        try { return JSON.parse(localStorage.getItem('typing.learn') || '[]').length; } catch (e) { return 0; }
+    }
     function countPassed(p) {
         return Object.entries((p && p.per_lesson) || {}).filter(([k, e]) => k !== '-1' && k !== '-3' && e.passed).length;
     }
@@ -1282,15 +1793,314 @@ document.addEventListener('DOMContentLoaded', () => {
             speak(`Badge unlocked! ${b.name}`);
         }
     }
+    function owned() { try { return JSON.parse(localStorage.getItem('typing.badges')) || []; } catch (e) { return []; } }
     function renderBadges() {
         if (!badgesGrid) return;
-        const owned = getBadges();
+        const mine = owned();
         badgesGrid.innerHTML = BADGES.map(b => `
-            <div class="badge-card ${owned.includes(b.id) ? 'unlocked' : ''}">
-                <span class="badge-emoji">${b.emoji}</span>
-                <span class="badge-name">${owned.includes(b.id) ? b.name : '???'}</span>
+            <div class="badge-card ${mine.includes(b.id) ? 'unlocked' : ''}">
+                <span class="seal ${b.color} ${mine.includes(b.id) ? '' : 'locked'}"><span class="seal-inner">${b.emoji}</span></span>
+                <span class="badge-name">${mine.includes(b.id) ? b.name : '???'}</span>
                 <span class="badge-desc">${b.desc}</span>
             </div>`).join('');
+    }
+    function renderSealWall() {
+        const wall = document.getElementById('prog-seal-wall');
+        if (!wall) return;
+        const mine = owned();
+        wall.innerHTML = `<div class="seal-wall-head"><h3 class="prog-h" style="margin:0">🏅 Seal Collection</h3>
+            <span class="seal-count">${mine.length} / ${BADGES.length} earned</span></div>
+            <div class="seal-grid">${BADGES.map(b => `
+                <div class="seal-cell ${mine.includes(b.id) ? 'earned' : 'missing'}" title="${b.desc}">
+                    <span class="seal ${b.color} ${mine.includes(b.id) ? '' : 'locked'}"><span class="seal-inner">${b.emoji}</span></span>
+                    <span class="seal-cell-name">${mine.includes(b.id) ? b.name : '???'}</span>
+                </div>`).join('')}</div>`;
+    }
+
+    // ---- Speed tests (Tests tab) ----
+    // Progressive difficulty: each test is harder than the last.
+    const SPEED_TESTS = [
+        { id: 'warmup', name: 'Warm-Up Sprint', time: 30, emoji: '🌱', wpm: 15, acc: 85,
+          text: 'the cat sat on the mat. the sun is hot. we like the dog. he ran fast. the ball is red and round. I see a bird in the tree.' },
+        { id: 'home', name: 'Home Row Drill', time: 30, emoji: '⌨️', wpm: 25, acc: 90,
+          text: 'a sad dad had a black cat. the lad fed the fad. all dad said was: ask a friend to add salt. sad lads fall in the hall.' },
+        { id: 'jungle', name: 'Jungle Words', time: 30, emoji: '🌴', wpm: 35, acc: 92,
+          text: 'the quick fox jumped over the lazy dog near the river bank. monkeys swung between tall trees while the parrot watched from a high branch.' },
+        { id: 'symbols', name: 'Symbol Storm', time: 30, emoji: '#️⃣', wpm: 35, acc: 93,
+          text: 'Call 555-0198 before 9:30 AM on Jan 3, 2026. Order #42 costs $18.75, but the total (with tax) is $21.30! Reply: yes@jungle.mail or no!' },
+        { id: 'punct', name: 'Punctuation Master', time: 30, emoji: '❗', wpm: 40, acc: 95,
+          text: '"Where are you going?" she asked, quietly. "I\'m fine," he answered, with a small, tired smile. "Wait! Don\'t go... yet." The end. Really?' },
+        { id: 'tongue', name: 'Tongue Twister Gauntlet', time: 30, emoji: '🌀', wpm: 40, acc: 94,
+          text: 'She sells seashells by the seashore; the shells she sells are surely seashells. Betty Botter bought some butter, but the butter tasted bitter.' },
+        { id: 'prose', name: 'Grandmaster Prose', time: 45, emoji: '📜', wpm: 45, acc: 95,
+          text: 'The ability to type quickly and accurately is a valuable asset in today\'s digital world. Great typists blend speed with precision: steady rhythm, light touch, eyes fixed on the text, and zero panic when a rare mistake occurs.' },
+        { id: 'expert', name: 'Expert Chaos', time: 45, emoji: '🔥', wpm: 50, acc: 96,
+          text: 'Mixed 2+3 cups of {flour}, 1/2 tsp {salt} & 4-5 eggs; bake at 350\u00b0F for 25-30 min. "Don\'t over-mix!" said the chef. (Really: don\'t!) — 100%? 95%? 90%... go!' },
+        { id: 'blitz', name: 'Blitz Mode', time: 30, emoji: '⚡', wpm: 60, acc: 96,
+          text: 'zoom! the cheetah ran. fast! so fast it was a blur. dust flew. legs pumped. heart raced. catch it? no way. the plain blinked. cheetah won again. wow.' },
+        { id: 'legend', name: 'Legend Trial', time: 60, emoji: '👑', wpm: 70, acc: 97,
+          text: 'Only legends pass this trial: 1 minute, high speed, near-perfect accuracy. Type the phrase "quick brown fox" 10 times? No. Instead, master every key, breathe slowly, and let your fingers dance: asdf jkl; qwer uiop zxcv mnb,. The keyboard obeys those who practice daily.' },
+    ];
+    const TEST_KEY = 'typing.tests.best';
+    function testBest() { try { return JSON.parse(localStorage.getItem(TEST_KEY) || '{}'); } catch (e) { return {}; } }
+    function testSaveBest(id, wpm, acc) {
+        const b = testBest();
+        const cur = b[id];
+        if (!cur || wpm > cur.wpm || (wpm === cur.wpm && acc > cur.acc)) {
+            b[id] = { wpm, acc };
+            try { localStorage.setItem(TEST_KEY, JSON.stringify(b)); } catch (e) {}
+            return true;
+        }
+        return false;
+    }
+
+    function startTest(test) {
+        showHomeScreen();
+        state.activeLesson = { title: test.emoji + ' Test: ' + test.name, quest: '', targetWpm: test.wpm, targetAcc: test.acc, isTest: true };
+        state.text = test.text;
+        state.input = "";
+        state.startTime = null;
+        state.isTestRunning = true;   // start the clock immediately for tests
+        sessionStartMs = Date.now();
+        comboCount = 0; prevInputLen = 0;
+        lessonTitleEl.textContent = state.activeLesson.title;
+        const eff = effectiveTargets(test);
+        lessonTargetsEl.innerHTML = `Target: <b>${eff.wpm} WPM</b> | <b>${eff.acc}% ACC</b>`;
+        wpmEl.textContent = "0";
+        accuracyEl.textContent = "100";
+        testDurationMs = test.time * 1000;
+        testDeadlineAt = Date.now() + testDurationMs;
+        resultsModal.classList.add('hidden');
+        homeScreen.classList.add('home-hidden');
+        gameContainerEl.classList.remove('home-hidden');
+        inputFieldEl.classList.remove('hidden');
+        inputFieldEl.value = "";
+        inputFieldEl.disabled = false;
+        renderText();
+        inputFieldEl.focus();
+        buddySay(pick(BUDDY_LINES.start || ["Good luck!"]), 2000);
+    }
+
+    function endTestEarly() {
+        const t = state.activeLesson;
+        const secs = (Date.now() - (state.startTime || Date.now())) / 1000;
+        const words = state.input.trim().split(/\s+/).filter(Boolean).length;
+        const wpm = secs > 0 ? Math.round((words / secs) * 60) : 0;
+        let correct = 0;
+        for (let i = 0; i < state.input.length; i++) if (state.input[i] === state.text[i]) correct++;
+        const acc = state.input.length ? Math.round((correct / state.input.length) * 100) : 100;
+        if (t && t.isTest) {
+            const isNew = testSaveBest(t.id, wpm, acc);
+            gameScoreSubmit('test', Math.max(0, ...Object.values(testBest()).map(b => b.wpm)));
+            if (isNew && wpm > 0) { confettiBurst(60); playSuperStarSound && playSuperStarSound(); }
+            const best = testBest()[t.id];
+            resultsModal.classList.remove('hidden');
+            resultsSummaryEl.innerHTML = `⚡ <b>${wpm}</b> WPM &nbsp;·&nbsp; 🎯 <b>${acc}%</b> accuracy`;
+            resultsMessageEl.textContent = isNew ? '🏆 New personal best for this test!' : `Your best: ${best.wpm} WPM @ ${best.acc}%`;
+        }
+        state.isTestRunning = false;
+        inputFieldEl.blur();
+    }
+
+    // ---- Master Typing: the ultimate timed challenge ----
+    // 6 rounds, each harder. Survive all 6 to become a Typing Master.
+    const MASTER_ROUNDS = [
+        { time: 20, wpm: 20, acc: 90, emoji: '\u{1F331}', name: 'Round 1 — Sprout',
+          text: 'the sun is warm and the grass is green. a small bird sings on a tall tree. run, jump, and play all day long.' },
+        { time: 20, wpm: 30, acc: 92, emoji: '\u{1F525}', name: 'Round 2 — Blaze',
+          text: 'a sad dad had a black cat. the lad fed the fad. all dad said was: ask a friend to add salt. the flask fell but nothing broke.' },
+        { time: 25, wpm: 40, acc: 93, emoji: '\u{1F300}', name: 'Round 3 — Vortex',
+          text: 'She sells seashells by the seashore, and the shells she sells are surely seashells. Betty bought some bitter butter but the butter was bitter still.' },
+        { time: 25, wpm: 50, acc: 94, emoji: '\u26A1', name: 'Round 4 — Storm',
+          text: 'Call 555-0198 before 9:30 AM on Jan 3, 2026. Order #42 costs $18.75 (not $81.75!). Reply yes@jungle.mail within 24 hours. 1+2=3, 4x5=20, 100/4=25.' },
+        { time: 30, wpm: 60, acc: 95, emoji: '\u{1F451}', name: 'Round 5 — Crown',
+          text: 'Pack my box with five dozen liquor jugs, then watch the quick brown fox jump over the lazy dog. How vexingly quick daft zebras jump! The jay, pig, fox, and my all see every wall.' },
+        { time: 30, wpm: 70, acc: 96, emoji: '\u{1F48E}', name: 'Round 6 — Diamond',
+          text: 'Master typists blend speed with precision: steady rhythm, light touch, eyes fixed on the screen, zero panic when a slip occurs. Breathe, settle, and let your fingers dance across every key. This is the final trial — show me what you have got!' },
+    ];
+    const MASTER_KEY = 'typing.master';
+    function masterGet(key, dflt) { try { const v = localStorage.getItem(key); return v === null ? dflt : JSON.parse(v); } catch (e) { return dflt; } }
+    function masterSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+    function masterBestWpm() { return masterGet(MASTER_KEY + '.wpm', 0); }
+    function masterMastered() { return !!masterGet(MASTER_KEY + '.mastered', false); }
+
+    function startMaster() {
+        showHomeScreen();
+        learnState.active = false;
+        state.activeLesson = {
+            title: '\u{1F3C6} Master Typing', quest: '', targetWpm: 70, targetAcc: 96,
+            isTest: true, isMaster: true,
+        };
+        state.text = '';
+        state.input = '';
+        state.startTime = null;
+        state.isTestRunning = true;
+        sessionStartMs = Date.now();
+        comboCount = 0; prevInputLen = 0;
+        testDurationMs = 0; testDeadlineAt = 0;
+        lessonTitleEl.textContent = '\u{1F3C6} Master Typing';
+        lessonTargetsEl.innerHTML = '';
+        wpmEl.textContent = '0';
+        accuracyEl.textContent = '100';
+        resultsModal.classList.add('hidden');
+        homeScreen.classList.add('home-hidden');
+        gameContainerEl.classList.remove('home-hidden');
+        inputFieldEl.classList.remove('hidden');
+        inputFieldEl.disabled = false;
+        inputFieldEl.value = '';
+        masterRound(0);
+        buddySay('Master Typing! Six rounds. Only true masters finish all of them. \u{1F4AA}', 3500);
+    }
+
+    function masterRound(i) {
+        const r = MASTER_ROUNDS[i];
+        if (!r) { masterVictory(); return; }
+        masterSet(MASTER_KEY + '.round', i + 1);
+        // Reset per-round state so each round starts fresh.
+        state.text = r.text;
+        state.input = '';
+        state.startTime = Date.now();
+        comboCount = 0; prevInputLen = 0;
+        lastWpmMilestone = 0; accWarned = false;
+        testDeadlineAt = Date.now() + r.time * 1000;
+        inputFieldEl.value = '';
+        lessonTitleEl.textContent = `\u{1F3C6} Master Typing — ${r.name}`;
+        lessonTargetsEl.innerHTML = `Round <b>${i + 1}</b>/${MASTER_ROUNDS.length} &nbsp;·&nbsp; \u23F1 <b>${r.time}s</b> &nbsp;·&nbsp; \u{1F3AF} <b>${r.wpm} WPM</b> &nbsp;·&nbsp; <b>${r.acc}%</b> ACC`;
+        renderText();
+        inputFieldEl.focus();
+        updateProgressPie(0);
+        showToast(`${r.emoji} ${r.name} — GO!`, 'success');
+    }
+
+    function masterFail(reason, roundIdx) {
+        testDeadlineAt = 0;
+        state.isTestRunning = false;
+        inputFieldEl.blur();
+        playFailSound && playFailSound();
+        const reached = roundIdx + 1;
+        const best = masterBestWpm();
+        resultsModal.classList.remove('hidden');
+        const body = document.getElementById('results-body') || resultsModal;
+        body.innerHTML = `
+            <h2>\u{1F4A5} Master run ended</h2>
+            <p class="results-msg">${reason}</p>
+            <div class="results-stats">
+                <div><b>${reached}</b>/${MASTER_ROUNDS.length} rounds reached</div>
+                <div>Best WPM this run: <b>${masterRunWpm()} WPM</b></div>
+                <div>All-time best: <b>${best} WPM</b></div>
+            </div>
+            <div class="results-btns">
+                <button id="master-retry-btn" class="btn btn-primary">\u{1F501} Try Again</button>
+                <button id="master-home-btn" class="btn">\u{1F3E0} Home</button>
+            </div>`;
+        const retry = document.getElementById('master-retry-btn');
+        const home = document.getElementById('master-home-btn');
+        if (retry) retry.addEventListener('click', () => { resultsModal.classList.add('hidden'); startMaster(); });
+        if (home) home.addEventListener('click', () => { resultsModal.classList.add('hidden'); showHomeScreen(); });
+    }
+
+    function masterRunWpm() {
+        const secs = (Date.now() - (state.startTime || Date.now())) / 1000;
+        const words = state.input.trim().split(/\s+/).filter(Boolean).length;
+        return secs > 0 ? Math.round((words / secs) * 60) : 0;
+    }
+
+    function masterVictory() {
+        testDeadlineAt = 0;
+        state.isTestRunning = false;
+        inputFieldEl.blur();
+        masterSet(MASTER_KEY + '.mastered', true);
+        const prevBest = masterBestWpm();
+        const wpm = masterRunWpm();
+        if (wpm > prevBest) masterSet(MASTER_KEY + '.wpm', wpm);
+        // Big reward for conquering the master trial.
+        coinsAdd(100);
+        playSuperStarSound && playSuperStarSound();
+        if (typeof confettiBurst === 'function') confettiBurst(120);
+        const body = document.getElementById('results-body') || resultsModal;
+        body.innerHTML = `
+            <h2>\u{1F3C6} MASTER TYPING CONQUERED! \u{1F3C6}</h2>
+            <p class="results-msg">You survived all ${MASTER_ROUNDS.length} rounds. You are a true <b>Typing Master</b>!</p>
+            <div class="results-stats">
+                <div>Final WPM: <b>${wpm}</b></div>
+                <div>Reward: <b>+100 \u{1FA99}</b></div>
+                <div>All-time best: <b>${Math.max(prevBest, wpm)} WPM</b></div>
+            </div>
+            <div class="results-btns">
+                <button id="master-again-btn" class="btn btn-primary">\u{1F501} Play Again</button>
+                <button id="master-home-btn" class="btn">\u{1F3E0} Home</button>
+            </div>`;
+        const again = document.getElementById('master-again-btn');
+        const home = document.getElementById('master-home-btn');
+        if (again) again.addEventListener('click', () => { resultsModal.classList.add('hidden'); startMaster(); });
+        if (home) home.addEventListener('click', () => { resultsModal.classList.add('hidden'); showHomeScreen(); });
+        buddySay('MASTER! You beat Master Typing! \u{1F389}', 4000);
+    }
+
+    // Called when a master round's text is fully typed.
+    function masterCompleteRound() {
+        testDeadlineAt = 0;
+        const i = (masterGet(MASTER_KEY + '.round', 1) || 1) - 1;
+        // Score the just-finished round.
+        const elapsed = (Date.now() - (state.startTime || Date.now())) / 1000;
+        const words = state.text.trim().split(/\s+/).filter(Boolean).length;
+        const wpm = elapsed > 0 ? Math.round((words / elapsed) * 60) : 0;
+        let correct = 0;
+        for (let k = 0; k < state.text.length; k++) if (state.input[k] === state.text[k]) correct++;
+        const acc = state.input.length ? Math.round((correct / state.text.length) * 100) : 100;
+        const r = MASTER_ROUNDS[i];
+        if (r) {
+            if (wpm < r.wpm || acc < r.acc) {
+                masterFail(`You fell on ${r.name}. Needed ${r.wpm} WPM @ ${r.acc}% — you typed ${wpm} WPM @ ${acc}%.`, i);
+                return;
+            }
+            playBadgeSound && playBadgeSound();
+            showToast(`${r.emoji} ${r.name} cleared! ${wpm} WPM · ${acc}%`, 'success');
+        }
+        masterRound(i + 1);
+    }
+
+    function renderTestsPage() {
+        const box = document.getElementById('home-tests-page');
+        if (!box) return;
+        const best = testBest();
+        const done = SPEED_TESTS.filter(t => best[t.id]).length;
+        box.innerHTML = `
+            <div class="home-panel-title">🏁 Typing Tests <span style="font-size:.9rem;color:#6b8a9e;">${done}/${SPEED_TESTS.length} passed — they get harder!</span></div>
+            <div class="tests-grid">
+                ${SPEED_TESTS.map((t, i) => {
+                    const b = best[t.id];
+                    const locked = false; // all tests open
+                    return `<div class="test-card${locked ? ' locked' : ''}" data-test="${t.id}">
+                        <div class="test-emoji">${t.emoji}</div>
+                        <div class="test-name">${i + 1}. ${t.name}</div>
+                        <div class="test-meta">⏱ ${t.time}s &nbsp;·&nbsp; 🎯 ${t.wpm} WPM / ${t.acc}%</div>
+                        <div class="test-best">${(b ? `Your best: <b>${b.wpm} WPM</b> @ ${b.acc}%` : 'Not played yet')}</div>
+                    </div>`;
+                }).join('')}
+                ${(() => {
+                    const allPassed = SPEED_TESTS.every(t => best[t.id]);
+                    const mastered = masterMastered();
+                    const bw = masterBestWpm();
+                    return `<div class="test-card master-card" id="master-card">
+                        <div class="test-emoji">\u{1F3C6}</div>
+                        <div class="test-name">Master Typing</div>
+                        <div class="test-meta">\u23F1 6 rounds \u00b7 \u{1F3AF} up to 70 WPM / 96%</div>
+                        <div class="test-best">${mastered ? `\u2B50 <b>MASTER</b> \u2014 conquered! Best: ${bw} WPM` : allPassed ? (bw ? `Best run: ${bw} WPM \u2014 beat it!` : 'Ready! All tests passed \u2014 prove your mastery!') : 'Not played yet — give it a shot!'}</div>
+                    </div>`;
+                })()}
+            </div>`;
+        box.querySelectorAll('.test-card').forEach(card => {
+            card.addEventListener('click', () => {
+                const idx = SPEED_TESTS.findIndex(t => t.id === card.dataset.test);
+                const t = SPEED_TESTS[idx];
+                startTest(t);
+            });
+        });
+        const mCard = document.getElementById('master-card');
+        if (mCard) mCard.addEventListener('click', () => {
+            startMaster();
+        });
     }
 
     // ---- Jungle Trail mission map ----
@@ -1319,7 +2129,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ---- Learn mode: step-by-step, key-by-key curriculum (home row → expanding) ----
-    const CURRICULUM = [
+        const CURRICULUM = [
         {
             title: 'First Keys — A S D F',
             keys: ['KeyA', 'KeyS', 'KeyD', 'KeyF'],
@@ -1342,6 +2152,20 @@ document.addEventListener('DOMContentLoaded', () => {
             targetWpm: 19, targetAcc: 96,
         },
         {
+            title: 'Home Row Short Phrases',
+            keys: [],
+            fingers: 'Let\u2019s glue whole words together! Keep both hands glued to the home row and read each phrase before typing it.',
+            text: 'a lad had a flask; dad fell; a sad girl asks for gas; all lads add glass flasks',
+            targetWpm: 22, targetAcc: 96,
+        },
+        {
+            title: 'Home Row Review — Dash & Flow',
+            keys: [],
+            fingers: 'Unit 1 finale! Long sentences, zero peeking. Eyes on the screen, fingers on the home row. You can do this!',
+            text: 'the lazy dog sat in the hall and had a glass of milk; a sad lad was glad to fall asleep after a long day',
+            targetWpm: 25, targetAcc: 97,
+        },
+        {
             title: 'Top Row — Left (Q W E R T)',
             keys: ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'],
             fingers: '<b>Q</b>=pinky · <b>W</b>=ring · <b>E</b>=middle · <b>R</b>=index · <b>T</b>=index. Reach up with one finger, then return home.',
@@ -1354,6 +2178,20 @@ document.addEventListener('DOMContentLoaded', () => {
             fingers: '<b>Y</b>=index · <b>U</b>=index · <b>I</b>=middle · <b>O</b>=ring · <b>P</b>=pinky. The right hand reaches up to the top row.',
             text: 'you are a typist, your quiet quote, poetry, output, toys, you, your, quiet',
             targetWpm: 22, targetAcc: 97,
+        },
+        {
+            title: 'Top Row Phrases & Mixed Words',
+            keys: [],
+            fingers: 'Combine both top-row halves! Type these longer words slowly and let your fingers find the keys by feel.',
+            text: 'a quiet poet wrote pretty typos; the tower is wet; pure type; our trip; pretty toys',
+            targetWpm: 24, targetAcc: 97,
+        },
+        {
+            title: 'Top Row Review — Full Sentences',
+            keys: [],
+            fingers: 'Every top-row key at once! Read the whole sentence first, then type it in one smooth pass.',
+            text: 'the pretty parrot perched on a quiet tower; we were tired, so we quit our work and rested',
+            targetWpm: 26, targetAcc: 97,
         },
         {
             title: 'Bottom Row — Left (Z X C V B)',
@@ -1370,20 +2208,124 @@ document.addEventListener('DOMContentLoaded', () => {
             targetWpm: 24, targetAcc: 98,
         },
         {
-            title: 'Numbers & Symbols',
-            keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'],
-            fingers: 'Use the correct finger for each number-row key. Try typing the numbers without looking down!',
-            text: '123 456 789 0, call 555, 2026, #42, $18.75, 9:30 AM, 1-2-3',
-            targetWpm: 19, targetAcc: 94,
+            title: 'All Three Rows Together',
+            keys: [],
+            fingers: 'Now every finger works as a team! Reach up, stay home, drop down — and always come back home.',
+            text: 'a brave man gave me a complex test; zen verbs vex me; the cat and the dog sit',
+            targetWpm: 26, targetAcc: 97,
         },
         {
-            title: 'Review — Pangrams & Flow',
+            title: 'Bottom Row Review — Punctuation',
             keys: [],
-            fingers: 'You know every key! Now build rhythm and flow. Eyes on the screen, not the keyboard.',
-            text: 'the quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump!',
-            targetWpm: 40, targetAcc: 99,
+            fingers: 'Master the comma and period! Punctuation means a tiny pause — tap it with the right finger, no peeking.',
+            text: 'type fast, stay calm; keep going, don\u2019t stop. slow is smooth; smooth is fast. ready? go:',
+            targetWpm: 28, targetAcc: 97,
+        },
+        {
+            title: 'Numbers Row — 1 to 5',
+            keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'],
+            fingers: 'Stand tall and use the correct finger for each number. <b>1-5</b> are typed with the hand nearest the key.',
+            text: '1 2 3 4 5, 123 456, #1 #2 #3, 5-4-3-2-1, 42 rooms, 15 cats',
+            targetWpm: 18, targetAcc: 94,
+        },
+        {
+            title: 'Numbers Row — 6 to 0',
+            keys: ['Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'],
+            fingers: '<b>6-0</b> live on the right hand. Practice reaching up without looking down at the keys.',
+            text: '6 7 8 9 0, 678 900, 7-9-0, gate 8B, room 610, $40.95',
+            targetWpm: 18, targetAcc: 94,
+        },
+        {
+            title: 'Real Numbers — Dates & Prices',
+            keys: [],
+            fingers: 'Numbers in the wild! Dates, prices, times and phone numbers — the stuff you type every day.',
+            text: 'call 555-0198 before 9:30 AM on Jan 3, 2026 — order #42 costs $18.75',
+            targetWpm: 22, targetAcc: 95,
+        },
+        {
+            title: 'Numbers Review — Mixed Practice',
+            keys: [],
+            fingers: 'Everything at once: letters, numbers and symbols flowing together. Steady rhythm beats speed!',
+            text: 'on 2026-12-31 at 11:59 PM, flight QZ-4271 from gate 13B cost $1,337.50 (not $1,373.50!)',
+            targetWpm: 24, targetAcc: 95,
+        },
+        {
+            title: 'Pangram Power',
+            keys: [],
+            fingers: 'Pangrams use every letter of the alphabet! Say each one out loud first, then type it from memory.',
+            text: 'the quick brown fox jumps over the lazy dog. pack my box with five dozen liquor jugs. how vexingly quick daft zebras jump!',
+            targetWpm: 32, targetAcc: 98,
+        },
+        {
+            title: 'Speed & Accuracy Sprint',
+            keys: [],
+            fingers: 'Time to fly! Push your speed up, but accuracy comes first — one clean keystroke is worth ten messy ones.',
+            text: 'great typists blend speed with accuracy: steady rhythm, light touch, eyes on the text, and zero panic when a slip occurs',
+            targetWpm: 45, targetAcc: 98,
+        },
+        {
+            title: 'Graduation — The Final Passage',
+            keys: [],
+            fingers: 'The final exam of the whole course! Everything you have learned: rows, numbers, punctuation and flow. Good luck, graduate!',
+            text: 'The extraordinary vixen quaffed fizzy nectar ($12.75/kg, 42% tax) while the quick brown fox jumped over 42 lazy dogs. Wow — you are officially a typing master!',
+            targetWpm: 50, targetAcc: 99,
         },
     ];
+
+    // ---- Applied Typing Gauntlet: a 3-round, harder mission trail ----
+    const GAUNTLET = [
+        {
+            emoji: '\u{1F9E9}', name: 'Puzzle Words', time: 45,
+            text: 'rhythm sequence labyrinth phenomenon ambiguous bureaucracy whimsical jinxed synonyms cryptic paradox phoenix synergy zephyrs fjords matrices subversive kaleidoscope',  // harder
+        },
+        {
+            emoji: '\u{1F4BB}', name: 'Code & Numbers', time: 60,
+            text: 'const count = 42; if (x !== y) { return [1,2,3]; } // fn(7) => 7*3; $1,299.95 @ 8% tax; #FF00AA; 0xDEAD_BEEF (x & 0xFF) >> 2; async def calc(n): return n**2 + 42; 9.876e-5 | 100% ~ $5,000,000',
+        },
+        {
+            emoji: '\u{1F451}', name: 'Final Boss', time: 60,
+            text: 'The quick brown fox jumps over 13 lazy dogs; pack my box with five dozen liquor jugs! "Sphinx of black quartz," she whispered, "judge my vow \u2014 swiftly!" Wow, what a magnificent, unforgettably wild, blazing journey! Bristling jocks vexed quick paupers; cwm djinn fax new quiz bots.',
+        },
+        {
+            emoji: '\u2328', name: 'Symbol Overload', time: 60,
+            text: 'a & b | c ^ d ~ e; f < g > h != i === j; k += l -= m *= n /= o % p; q [ r ] s { t } u ( v ) w; x = y ? z : null; /* block */ // line; "str" \'sq\' `tpl${x}`;',
+        },
+        {
+            emoji: '\u2620', name: 'Nightmare Gauntlet', time: 90,
+            text: 'The synchronisation of juxtaposed quartz fjords (13.7 km, 4,200 ft) baffled every cryptographer: 0xFF & 0x0F | 0b1010 ^ 0x5A ~= 9.876e-5. "Judge my vow \u2014 swiftly!" echoed the ambiguous, subversive bureaucracy while 17 wizards, 42 jinxes and one (1) phoenix vexed the fjords\' matrices. FINAL WARNING: 99.99% accuracy or nothing.',
+        },
+    ];
+    function gauntletKey() { return 'typing.gauntlet'; }
+    function gauntletRecord() { try { return JSON.parse(localStorage.getItem(gauntletKey())) || {}; } catch (e) { return {}; } }
+    function gauntletSave(rec) { try { localStorage.setItem(gauntletKey(), JSON.stringify(rec)); } catch (e) {} }
+    function gauntletBestWpm() { const r = gauntletRecord(); return Math.max(r.best || 0, r.mastered ? 1 : 0) || r.best || 0; }
+
+    function startGauntlet(roundIdx) {
+        const g = GAUNTLET[roundIdx];
+        hideHomeScreen();
+        startLesson({
+            title: `${g.emoji} Gauntlet Round ${roundIdx + 1}/${GAUNTLET.length}: ${g.name}`,
+            quest: '', text: g.text,
+            targetWpm: 90 + roundIdx * 20, targetAcc: Math.min(100, 97 + roundIdx),
+            isChallenge: true, isGauntlet: true, gauntletRound: roundIdx,
+        });
+    }
+    // Called from the results flow when a gauntlet round ends.
+    function gauntletOutcome(lesson, passed, finalWpm, finalAcc) {
+        const rec = gauntletRecord();
+        rec.rounds = rec.rounds || {};
+        const i = lesson.gauntletRound;
+        rec.rounds[i] = { wpm: finalWpm, acc: finalAcc };
+        if (!rec.best || finalWpm > rec.best) rec.best = finalWpm;
+        if (passed && i === GAUNTLET.length - 1) {
+            rec.mastered = true;
+            coinsAdd(100);
+            showToast('\u{1F3C6} GAUNTLET CONQUERED! +100 coins!', 'success');
+            confettiBurst(200);
+            playSuperStarSound && playSuperStarSound();
+        }
+        gauntletSave(rec);
+    }
 
     const learnBanner = document.getElementById('learn-banner');
     const learnState = { active: false, step: 0 };
@@ -1429,7 +2371,13 @@ document.addEventListener('DOMContentLoaded', () => {
         loadLearnStep(typeof step === 'number' ? step : 0);
     }
     function learnNext() {
-        if (learnState.step < CURRICULUM.length - 1) loadLearnStep(learnState.step + 1);
+        if (learnState.step < CURRICULUM.length - 1) {
+            loadLearnStep(learnState.step + 1);
+        } else {
+            // Course finished — celebrate and return to the mission list
+            showToast("🎓 Course complete! Amazing work!", "success");
+            exitLearn();
+        }
     }
     function learnPrev() { if (learnState.step > 0) loadLearnStep(learnState.step - 1); }
     function exitLearn() {
@@ -1473,6 +2421,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // Robust speak: pick a real voice, set lang, resume (Chrome pause bug), cancel-then-speak.
     let currentServerAudio = null;
+    // Audio-unlock: browsers block sound until a user gesture. Remember the
+    // gesture and prime playback with a silent clip so later speech plays.
+    let userGestured = false;
+    let silentUnlocked = false;
+    (function armAudioUnlock() {
+        const onGesture = () => {
+            userGestured = true;
+            if (silentUnlocked) return;
+            silentUnlocked = true;
+            try {
+                const a = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=');
+                a.muted = true;
+                const pr = a.play();
+                if (pr && pr.catch) pr.catch(() => {});
+            } catch (e) {}
+        };
+        ['pointerdown', 'keydown', 'touchstart'].forEach(ev =>
+            window.addEventListener(ev, onGesture, { capture: true, passive: true }));
+    })();
     // Smoothness queue: server TTS fetches arrive out of order (cache hits are
     // instant, cold synthesis takes seconds). Queue them, play one at a time,
     // and drop stale lines that waited too long so Tom never talks over
@@ -1507,24 +2474,87 @@ document.addEventListener('DOMContentLoaded', () => {
                 const url = URL.createObjectURL(blob);
                 const audio = new Audio(url);
                 currentServerAudio = audio;
-                audio.play().catch(() => {});
-                audio.onended = () => { URL.revokeObjectURL(url); if (currentServerAudio === audio) currentServerAudio = null; tomPlaying = false; tomPlayNext(); };
-                audio.onerror = () => { tomPlaying = false; tomPlayNext(); };
+                const release = () => {
+                    if (currentServerAudio === audio) currentServerAudio = null;
+                    tomPlaying = false;
+                    URL.revokeObjectURL(url);
+                    tomPlayNext();
+                };
+                audio.onended = release;
+                audio.onerror = release;
+                const p = audio.play();
+                if (p && p.catch) p.catch(() => release()); // autoplay blocked / stream error: don't wedge the queue
             })
-            .catch(() => { if (item.gen === tomGeneration) { tomPlaying = false; tomPlayNext(); } });
+            .catch(() => { if (item.gen === tomGeneration) { tomPlaying = false; if (typeof item.fallback === 'function') { try { item.fallback(); } catch (e) {} } tomPlayNext(); } });
     }
     function playServerSpeech(text, opts) {
         opts = opts || {};
-        tomSpeechQueue.push({ text: text, gen: tomGeneration, voice: opts.voice || null, speed: opts.speed || null, pitch: opts.pitch != null ? opts.pitch : null });
+        tomSpeechQueue.push({ text: text, gen: tomGeneration, voice: opts.voice || null, speed: opts.speed || null, pitch: opts.pitch != null ? opts.pitch : null, fallback: opts.fallback || null });
         tomPlayNext();
     }
-    // Roary the lion speaks in a soft man's voice — calm, warm and kind.
-    // pitch 1.0 matches the reference voice exactly; slightly under for calm.
+    // --- Happy voices: cheerful male tone (browser TTS, male voices only) ---
+    function pickMaleVoice() {
+        if (!('speechSynthesis' in window)) return null;
+        const vs = window.speechSynthesis.getVoices() || [];
+        const males = vs.filter(v => /male|guy|david|james|daniel|george|ryan|alex|fred|arthur|oliver|eric|christopher|andrew|brian|matthew|tony/i.test(v.name) && !/female/i.test(v.name) && v.lang.startsWith('en'));
+        const pref = ['David', 'Daniel', 'Guy', 'Ryan', 'James', 'Alex', 'Arthur', 'George', 'Eric', 'Chris'];
+        for (const name of pref) {
+            const v = males.find(v => v.name.includes(name));
+            if (v) return v;
+        }
+        if (males.length) return males[0];
+        return null; // no male voice in browser — caller falls back to server man
+    }
+    // Speaks with a happy sing-song contour in a man's voice.
+    function speakHappy(text, pitch, rate) {
+        if (!buddyVoiceOn || !('speechSynthesis' in window)) return false;
+        const v = pickMaleVoice();
+        if (!v) return false;
+        try {
+            const synth = window.speechSynthesis;
+            synth_cancel_all();
+            // Split into phrases so each one gets a cheerful lift.
+            const phrases = String(text).split(/([.!?]+)/).filter(Boolean);
+            let t = 0;
+            for (let i = 0; i < phrases.length; i += 2) {
+                const chunk = (phrases[i] + (phrases[i + 1] || '')).trim();
+                if (!chunk) continue;
+                const u = new SpeechSynthesisUtterance(chunk);
+                u.voice = v; u.lang = v.lang;
+                u.pitch = pitch; u.rate = rate; u.volume = 1;
+                synth.speak(u);
+            }
+            synth.resume();
+            return true;
+        } catch (e) { return false; }
+    }
+    function synth_cancel_all() { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    // Roary: clear, bouncy man's voice (server Kokoro — clear audio; browser
+    // voice pitched up sounds garbled, so it's only the last resort).
     function roarSpeak(text) {
+        playServerSpeechClear(text, { speed: 1.02, pitch: 1.03 }, () => speakHappy(text, 1.0, 1.0));
+    }
+    // Bo: clear, cheerful man's voice.
+    function boSpeak(text) {
+        playServerSpeechClear(text, { speed: 0.96, pitch: 1.06 }, () => speakHappy(text, 1.0, 0.98));
+    }
+    // Try the server's clear Kokoro voice; if the server is unreachable, fall
+    // back to a (gentle, unpitched-up) browser voice.
+    function playServerSpeechClear(text, opts, onFail) {
+        // No user gesture yet -> server audio would be blocked by autoplay
+        // policy; use browser speech immediately instead of silently failing.
+        if (!userGestured && onFail) { try { onFail(); } catch (e) {} return true; }
+        playServerSpeech(text, {
+            voice: "ryan", engine: "kokoro", speed: opts.speed, pitch: opts.pitch,
+            fallback: onFail || null,
+        });
+        return tomSpeechQueue.length > 0 || tomPlaying;
+    }
+    // Calm narration keeps the warm soft man's voice.
+    function roarCalm(text) {
         playServerSpeech(text, { voice: "ryan", engine: "kokoro", speed: 0.95, pitch: 1.0 });
     }
-    // Bo the warthog speaks in the same soft man's voice, a touch gentler.
-    function boSpeak(text) {
+    function boCalm(text) {
         playServerSpeech(text, { voice: "ryan", engine: "kokoro", speed: 0.9, pitch: 1.0 });
     }
     function speakRobust(text, opts) {
@@ -1808,12 +2838,27 @@ document.addEventListener('DOMContentLoaded', () => {
         const username = authUsername.value.trim();
         const password = authPassword.value;
         if (!username || !password) { authErrorMessage('Please enter a username and password.'); return; }
+        if (mode === 'register') {
+            // Everyone must type their own name when creating an account.
+            if (username.toLowerCase() === 'dave') {
+                authErrorMessage('Please type your own name, not Dave.'); return;
+            }
+            let mine = '';
+            try { mine = (localStorage.getItem('typing.myname') || '').toLowerCase(); } catch (e) {}
+            if (mine && username.toLowerCase() === mine) {
+                authErrorMessage('That is already your name — type a different username.'); return;
+            }
+        }
         authLoginBtn.disabled = true;
         try {
             const endpoint = mode === 'register' ? '/api/register' : '/api/login';
             const data = await api(endpoint, { method: 'POST', body: JSON.stringify({ username, password }) });
             setAuth(data.user, data.token);
-            try { localStorage.removeItem('typing.guest'); } catch (e) {}
+            try {
+                localStorage.removeItem('typing.guest');
+                localStorage.setItem('typing.account.created', '1');
+                localStorage.setItem('typing.myname', data.user);
+            } catch (e) {}
             userModal.classList.add('hidden');
             authPassword.value = '';
             updateUserBadge();
@@ -1829,6 +2874,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function continueAsGuest() {
         try { localStorage.setItem('typing.guest', '1'); } catch (e) {}
+        const lp = document.getElementById('landing-page');
+        if (lp) lp.classList.add('home-hidden');
         userModal.classList.add('hidden');
         updateUserBadge();
         inputFieldEl.focus();
@@ -1877,7 +2924,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // coach box, etc.) or from any open modal — otherwise typing in them is impossible.
         const ae = document.activeElement;
         const inFormField = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable);
-        const anyModalOpen = ['mission-modal', 'map-modal', 'custom-modal', 'pit-modal', 'coach-modal', 'results-modal', 'user-modal', 'badges-modal']
+        const anyModalOpen = ['mission-modal', 'map-modal', 'custom-modal', 'pit-modal', 'lava-modal', 'coach-modal', 'results-modal', 'user-modal', 'badges-modal']
             .some(id => { const m = document.getElementById(id); return m && !m.classList.contains('hidden'); });
         if (!inFormField && !anyModalOpen && ae !== inputFieldEl) inputFieldEl.focus();
         if (e.key === 'Tab' && document.activeElement === inputFieldEl) { e.preventDefault(); const start = inputFieldEl.selectionStart; inputFieldEl.value = inputFieldEl.value.substring(0, start) + ' ' + inputFieldEl.value.substring(start); inputFieldEl.selectionStart = inputFieldEl.selectionEnd = start + 1; inputFieldEl.dispatchEvent(new Event('input', { bubbles: true })); playKeySound('space'); return; }
@@ -1919,6 +2966,10 @@ document.addEventListener('DOMContentLoaded', () => {
         loadLesson(restartBtn.textContent === "Start Over" ? 0 : state.currentLessonIndex);
     });
     tryAgainBtn.addEventListener('click', retryCurrentLesson);
+    if (resultsHomeBtn) resultsHomeBtn.addEventListener('click', () => {
+        resultsModal.classList.add('hidden');
+        if (typeof showHomeScreen === 'function') showHomeScreen();
+    });
     if (tryHardBtn) tryHardBtn.addEventListener('click', () => {
         if (tryHardBtn) tryHardBtn.classList.add('hidden');
         setDifficulty('hard');
@@ -1976,6 +3027,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let lastBuddyChat = Date.now();
     setInterval(() => {
         if (!buddyVoiceOn) return;
+        if (!userGestured) return; // browsers block autoplay before any interaction
         if (document.hidden) return;
         if (Date.now() - lastBuddyChat < 45000) return; // don't interrupt recent activity
         const bubble = document.getElementById('buddy-speech');
@@ -1984,8 +3036,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const [l1, l2] = BUDDY_CHAT[buddyChatIdx % BUDDY_CHAT.length];
         buddyChatIdx++;
         buddySay(l1, 2600);
-        roarSpeak(l1);
-        setTimeout(() => { buddySay(l2, 2600); boSpeak(l2); }, 3200);
+        roarCalm(l1);
+        setTimeout(() => { buddySay(l2, 2600); boCalm(l2); }, 3200);
     }, 10000);
 
     // Click Tom's orb → he greets (bubble + voice). He never speaks unprompted.
@@ -2010,12 +3062,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // ===== Theme picker: change background any time =====
     const THEMES = {
         dark:   { '--bg-color': '#31363f', '--text-color': '#dcdfe4', '--main-color': '#61afef', '--error-color': '#e06c75', '--correct-color': '#98c379', '--panel-color': '#21252b', '--panel-hover-color': '#3b4048' , label: 'Midnight', emoji: '🌙' },
-        light:  { '--bg-color': '#f5f2ea', '--text-color': '#2f3437', '--main-color': '#2f81c7', '--error-color': '#d0505a', '--correct-color': '#4e9a3c', '--panel-color': '#ffffff', '--panel-hover-color': '#d9d4c8' , label: 'Daylight', emoji: '☀️' },
-        ocean:  { '--bg-color': '#0e2a3d', '--text-color': '#cfe6f2', '--main-color': '#4fc3f7', '--error-color': '#ef6e7a', '--correct-color': '#6fd08c', '--panel-color': '#081c2b', '--panel-hover-color': '#1a4258' , label: 'Ocean', emoji: '🌊' },
-        forest: { '--bg-color': '#1f3325', '--text-color': '#d7e8d0', '--main-color': '#8bc98a', '--error-color': '#e07a6a', '--correct-color': '#b5d968', '--panel-color': '#15251a', '--panel-hover-color': '#2e4a36' , label: 'Jungle', emoji: '🌴' },
-        sunset: { '--bg-color': '#3d1f33', '--text-color': '#f3dbe8', '--main-color': '#f2a65a', '--error-color': '#ff6b81', '--correct-color': '#ffd166', '--panel-color': '#2b1524', '--panel-hover-color': '#57304a' , label: 'Sunset', emoji: '🌅' },
-        paper:  { '--bg-color': '#e8e0cf', '--text-color': '#3a3226', '--main-color': '#a8622f', '--error-color': '#b3402f', '--correct-color': '#5c7a3d', '--panel-color': '#f7f2e6', '--panel-hover-color': '#cfc5ae' , label: 'Paper', emoji: '📜' },
-        rainbow: { '--bg-color': '#ff5959', '--bg-image': 'linear-gradient(120deg, #ff5959, #ffbd69, #fffa86, #77dd77, #66c0ff, #ba9dff, #f7a8ff, #ff5959)', '--bg-size': '400% 400%', '--bg-anim': 'rainbow-bg 12s ease infinite', '--text-color': '#ffffff', '--main-color': '#ffffff', '--error-color': '#ff2e4d', '--correct-color': '#7CFC00', '--panel-color': 'rgba(0, 0, 0, 0.45)', '--panel-hover-color': 'rgba(255, 255, 255, 0.25)', label: 'Rainbow', emoji: '🌈' }
+        light:  { '--bg-color': '#f5f2ea', '--text-color': '#2f3437', '--main-color': '#2f81c7', '--error-color': '#d0505a', '--correct-color': '#4e9a3c', '--panel-color': '#ffffff', '--panel-hover-color': '#d9d4c8' , label: 'Daylight', emoji: '☀️', premium: true },
+        ocean:  { '--bg-color': '#0e2a3d', '--text-color': '#cfe6f2', '--main-color': '#4fc3f7', '--error-color': '#ef6e7a', '--correct-color': '#6fd08c', '--panel-color': '#081c2b', '--panel-hover-color': '#1a4258' , label: 'Ocean', emoji: '🌊', premium: true },
+        forest: { '--bg-color': '#1f3325', '--text-color': '#d7e8d0', '--main-color': '#8bc98a', '--error-color': '#e07a6a', '--correct-color': '#b5d968', '--panel-color': '#15251a', '--panel-hover-color': '#2e4a36' , label: 'Jungle', emoji: '🌴', premium: true },
+        sunset: { '--bg-color': '#3d1f33', '--text-color': '#f3dbe8', '--main-color': '#f2a65a', '--error-color': '#ff6b81', '--correct-color': '#ffd166', '--panel-color': '#2b1524', '--panel-hover-color': '#57304a' , label: 'Sunset', emoji: '🌅', premium: true },
+        paper:  { '--bg-color': '#e8e0cf', '--text-color': '#3a3226', '--main-color': '#a8622f', '--error-color': '#b3402f', '--correct-color': '#5c7a3d', '--panel-color': '#f7f2e6', '--panel-hover-color': '#cfc5ae' , label: 'Paper', emoji: '📜', premium: true },
+        emerald:{ '--bg-color': '#0f2e1d', '--text-color': '#d5f0dd', '--main-color': '#4ade80', '--error-color': '#f87171', '--correct-color': '#a3e635', '--panel-color': '#0a2216', '--panel-hover-color': '#164a2e' , label: 'Emerald', emoji: '💚', premium: true },
+        candy:  { '--bg-color': '#ffe1ef', '--text-color': '#5b2a44', '--main-color': '#e0559b', '--error-color': '#d43f5e', '--correct-color': '#3fa66b', '--panel-color': '#fff2f8', '--panel-hover-color': '#ffd3e6' , label: 'Candy Pop', emoji: '🍬', premium: true },
+        galaxy: { '--bg-color': '#12102a', '--text-color': '#d9d5f5', '--main-color': '#9d8cff', '--error-color': '#ff7ab6', '--correct-color': '#7de0d2', '--panel-color': '#0c0a1e', '--panel-hover-color': '#221e45', '--bg-image': 'radial-gradient(circle at 20% 30%, #2a2358 0%, transparent 40%), radial-gradient(circle at 80% 70%, #351f4e 0%, transparent 45%)' , label: 'Galaxy', emoji: '🌌', premium: true },
+        rainbow: { '--bg-color': '#ff5959', '--bg-image': 'linear-gradient(120deg, #ff5959, #ffbd69, #fffa86, #77dd77, #66c0ff, #ba9dff, #f7a8ff, #ff5959)', '--bg-size': '400% 400%', '--bg-anim': 'rainbow-bg 12s ease infinite', '--text-color': '#ffffff', '--main-color': '#ffffff', '--error-color': '#ff2e4d', '--correct-color': '#7CFC00', '--panel-color': 'rgba(0, 0, 0, 0.45)', '--panel-hover-color': 'rgba(255, 255, 255, 0.25)', label: 'Rainbow', emoji: '🌈', premium: true }
     };
     function applyTheme(name) {
         const t = (THEMES[name] && THEMES[name]) || THEMES.dark;
@@ -2064,7 +3119,20 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         box.innerHTML = html;
         box.querySelectorAll('.theme-swatch').forEach(sw => {
-            sw.addEventListener('click', () => applyTheme(sw.dataset.theme));
+            sw.addEventListener('click', () => {
+                const name = sw.dataset.theme;
+                const t = THEMES[name];
+                let owned = !t.premium;
+                try { owned = owned || !!JSON.parse(localStorage.getItem('typing.store.theme.' + name) || 'false'); } catch (e) {}
+                if (!owned) owned = storeOwned('th-' + name); // bought in the store
+                if (!owned) {
+                    showToast(`🔒 ${t.label || name} is for sale in the Store! 🛒`, 'error');
+                    const storeBtn = document.querySelector('.home-nav button[data-tab="store"]');
+                    if (storeBtn) storeBtn.click();
+                    return;
+                }
+                applyTheme(name);
+            });
         });
         box.querySelectorAll('.theme-swatch').forEach(s => s.classList.toggle('active', s.dataset.theme === currentThemeName));
     }
@@ -2305,12 +3373,22 @@ document.addEventListener('DOMContentLoaded', () => {
         pitStart();
     });
 
+    const lavaModal = document.getElementById('lava-modal');
+    document.getElementById('lava-btn').addEventListener('click', () => lavaModal.classList.remove('hidden'));
+    document.getElementById('lava-cancel-btn').addEventListener('click', () => lavaModal.classList.add('hidden'));
+    document.getElementById('lava-start-btn').addEventListener('click', () => {
+        lavaModal.classList.add('hidden');
+        learnState.active = false;
+        lavaStart();
+    });
+
     document.getElementById('pet-widget').addEventListener('click', () => {
         petRender(false);
         const stage = PET_STAGES[petStageFor(petGet('typing.pet.xp', 0))];
         gemmaSpeak(`${stage.name} says hi!`, { duration: 2500 });
     });
     petRender(false);
+    document.getElementById('pet-follow-btn').addEventListener('click', petFollowToggle);
     // Session restore: a saved token keeps the user logged in across reloads.
     (async () => {
         let guestFlag = false;
@@ -2318,13 +3396,156 @@ document.addEventListener('DOMContentLoaded', () => {
         if (authToken()) {
             try { await api('/api/me'); } catch (e) { /* offline blip or expired; loadProgress handles 401 */ }
         } else if (!guestFlag) {
-            showAuthModal('login');
+            // Don't nag with the login modal while the landing page is the entry
+            // point (no account created & not started practicing yet).
+            let acctCreated = false, startedFlag = false;
+            try {
+                acctCreated = localStorage.getItem('typing.account.created') === '1';
+                startedFlag = localStorage.getItem('typing.started') === '1';
+            } catch (e) {}
+            if (acctCreated || startedFlag) showAuthModal('login');
         }
         loadProgress();
     })();
     // ======================================================================
     // ===== Home screen (typing.com style lessons browser) =====
     // ======================================================================
+    // ======================================================================
+    // ---- Landing page: shown when the visitor never created an account ---
+    // ======================================================================
+    const landingPage = document.getElementById('landing-page');
+    const landingSigninBtn = document.getElementById('landing-signin-btn');
+    const landingStartBtn = document.getElementById('landing-start-btn');
+    const landingAccountBtn = document.getElementById('landing-account-btn');
+    const landingQuizInput = document.getElementById('landing-quiz-input');
+    const landingQuizTextEl = document.getElementById('landing-quiz-text');
+
+    let lqWords = [], lqWord = 0, lqTyped = '', lqStart = null, lqErr = 0, lqDone = false;
+    const LQ_POOL = ['the quick brown fox jumps over the lazy dog',
+        'type fast and keep your eyes on the screen',
+        'practice makes perfect every single day',
+        'a small step each day becomes a big win',
+        'roary the lion loves to type with friends'];
+
+    function lqReset() {
+        lqWords = LQ_POOL[Math.floor(Math.random() * LQ_POOL.length)].split(' ');
+        lqWord = 0; lqTyped = ''; lqStart = null; lqErr = 0; lqDone = false;
+        landingQuizInput.value = '';
+        lqRender();
+        document.getElementById('landing-quiz-time').textContent = '0.0s';
+        document.getElementById('landing-quiz-wpm').textContent = '0';
+        document.getElementById('landing-quiz-acc').textContent = '100';
+        document.getElementById('landing-quiz-cta').innerHTML = '';
+    }
+    function lqRender() {
+        const chars = [];
+        lqWords.forEach((w, i) => {
+            const cls = i < lqWord ? 'ok' : (i === lqWord ? 'cur' : '');
+            for (const ch of w) chars.push(cls ? `<span class="${cls}">${ch}</span>` : ch);
+            if (i < lqWords.length - 1) chars.push(' ');
+        });
+        landingQuizTextEl.innerHTML = chars.join('');
+    }
+    function lqStats() {
+        if (lqStart) {
+            const secs = (Date.now() - lqStart) / 1000;
+            document.getElementById('landing-quiz-time').textContent = secs.toFixed(1) + 's';
+            const correct = lqWords.slice(0, lqWord).join('').length;
+            if (secs > 0.4) document.getElementById('landing-quiz-wpm').textContent = Math.round((correct / 5) / (secs / 60));
+            const total = correct + lqErr;
+            document.getElementById('landing-quiz-acc').textContent = total ? Math.round(100 * correct / total) : 100;
+        }
+    }
+    if (landingQuizInput) {
+        landingQuizInput.addEventListener('input', () => {
+            if (lqDone) return;
+            if (!lqStart) lqStart = Date.now();
+            const target = lqWords[lqWord] + ' ';
+            const v = landingQuizInput.value;
+            if (v.startsWith(lqWords[lqWord])) {
+                if (v.length >= target.length || (v.length && !target.startsWith(v))) {
+                    // word completed (space) or diverged
+                    if (v.trim() === lqWords[lqWord]) {
+                        lqWord++; lqTyped = '';
+                        landingQuizInput.value = '';
+                        lqRender();
+                        if (lqWord >= lqWords.length) {
+                            lqDone = true;
+                            lqStats();
+                            const wpm = parseInt(document.getElementById('landing-quiz-wpm').textContent, 10) || 0;
+                            document.getElementById('landing-quiz-cta').innerHTML =
+                                `Nice typing — <b>${wpm} WPM</b>! Create an account to save your progress and unlock everything: `;
+                            const btn = document.createElement('button');
+                            btn.textContent = 'Create Account';
+                            btn.addEventListener('click', () => showAuthModal('register'));
+                            document.getElementById('landing-quiz-cta').appendChild(btn);
+                        }
+                    } else if (v.length > 0 && !target.startsWith(v)) {
+                        lqErr++;
+                    }
+                }
+            } else {
+                lqErr++;
+                landingQuizInput.value = '';
+            }
+            lqStats();
+        });
+    }
+    const lqResetBtn = document.getElementById('landing-quiz-reset');
+    if (lqResetBtn) lqResetBtn.addEventListener('click', lqReset);
+    if (landingSigninBtn) landingSigninBtn.addEventListener('click', () => showAuthModal('login'));
+    if (landingAccountBtn) landingAccountBtn.addEventListener('click', () => showAuthModal('register'));
+    if (landingStartBtn) landingStartBtn.addEventListener('click', () => {
+        try { localStorage.setItem('typing.started', '1'); } catch (e) {}
+        landingPage.classList.add('home-hidden');
+        const doneSteps = learnCompleted();
+        const step = CURRICULUM.findIndex((_, i) => !doneSteps.includes(i));
+        if (step === -1) loadLesson(0);
+        else startLearnFromHome(step);
+    });
+
+    function playCarIntro() {
+        let intro = document.getElementById('car-intro');
+        if (!intro) {
+            intro = document.createElement('div');
+            intro.id = 'car-intro';
+            intro.className = 'car-intro';
+            intro.innerHTML = '<div class="car-intro-road"><span class="car-intro-car">\u{1F697}</span></div>' +
+                '<div class="car-intro-logo">Typing<span>Tom</span> <small>by Dave Coder</small></div>';
+            document.body.appendChild(intro);
+        } else {
+            // replay: remove the finished fade-out and restart animations
+            intro.classList.remove('car-intro-done');
+            void intro.offsetWidth; // reflow to restart CSS animations
+        }
+        setTimeout(() => { if (intro) intro.remove(); }, 3000);
+    }
+
+    function maybeShowLanding() {
+        let created = false, guestFlag = false;
+        try {
+            created = localStorage.getItem('typing.account.created') === '1';
+            guestFlag = localStorage.getItem('typing.guest') === '1';
+        } catch (e) {}
+        const hasToken = typeof authToken === 'function' && authToken();
+        let started = false;
+        try { started = localStorage.getItem('typing.started') === '1'; } catch (e) {}
+        if (created || guestFlag || hasToken || started) {
+            if (landingPage) landingPage.classList.add('home-hidden');
+            return false;
+        }
+        if (landingPage) {
+            landingPage.classList.remove('home-hidden');
+            const hs = document.getElementById('home-screen');
+            if (hs) hs.classList.add('home-hidden');
+            const gc = document.querySelector('.container');
+            if (gc) gc.classList.add('home-hidden');
+            lqReset();
+            playCarIntro();
+        }
+        return true;
+    }
+
     const homeScreen = document.getElementById('home-screen');
     const gameContainerEl = document.querySelector('.container');
 
@@ -2398,6 +3619,20 @@ document.addEventListener('DOMContentLoaded', () => {
             anchor = item.nextSibling;
         });
 
+        // Gauntlet item under Applied Typing.
+        const appliedH3s = [...sidebar.querySelectorAll('h3')];
+        const appliedH3 = appliedH3s.find(h => /applied/i.test(h.textContent)) || null;
+        if (appliedH3 && !document.getElementById('home-gauntlet-item')) {
+            const gi = document.createElement('div');
+            gi.className = 'home-lesson-item';
+            gi.id = 'home-gauntlet-item';
+            const grec = (() => { try { return JSON.parse(localStorage.getItem('typing.gauntlet')) || {}; } catch (e) { return {}; } })();
+            gi.innerHTML = `<span>\u2694\uFE0F Typing Gauntlet<span class="home-sub">3 brutal rounds${grec.mastered ? ' \u00b7 \u{1F3C6} mastered' : ''}</span></span>
+                <span class="play-chip"><i class="fas ${grec.mastered ? 'fa-trophy' : 'fa-fire'}"></i></span>`;
+            gi.addEventListener('click', () => { hideHomeScreen(); startGauntlet(0); });
+            appliedH3.insertAdjacentElement('afterend', gi);
+        }
+
         // Missions item click → mission map.
         const missionsItem = document.getElementById('home-missions-item');
         if (missionsItem && !missionsItem._wired) {
@@ -2413,7 +3648,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- Unit certificate ----
     // Splits the curriculum into units (like typing.com) and prints a
     // certificate when the current unit is fully passed.
-    const UNIT_NAMES = ['Unit 1 — Getting Started', 'Unit 2 — Top & Bottom Rows', 'Unit 3 — Sentences & Numbers'];
+    const UNIT_NAMES = ['Unit 1 — Getting Started', 'Unit 2 — Top Row Mastery', 'Unit 3 — Bottom Rows & Numbers', 'Unit 4 — Speed & Graduation'];
     function unitForStep(i) { return Math.floor(i / 5); }
     function homeUnitName() {
         const done = (() => { try { return JSON.parse(localStorage.getItem('typing.learn') || '[]'); } catch (e) { return []; } })();
@@ -2451,9 +3686,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 <td>${done ? '<span class="rp-pass">✓ Done</span>' : '<span class="rp-fail">Pending</span>'}</td></tr>`;
         }).join('');
 
-        const gameRows = Object.entries(gamesBest).map(([k, v]) =>
-            `<tr><td class="ttl">${esc(k)}</td><td>${v}</td></tr>`).join('') ||
-            '<tr><td class="ttl" colspan="2">No game scores yet</td></tr>';
+        const scoreDefs = { 'gm-catcher': 'pts', 'gm-rain': 'pts', 'gm-pit': 'crossed', 'gm-lava': 'cleared', 'gm-race': 'WPM', 'gm-daily': 'WPM', 'gm-custom': 'WPM', test: 'WPM', gauntlet: 'WPM' };
+        const scoreRows = Object.keys(GAME_SCORE_DEFS).map(k => {
+            const def = GAME_SCORE_DEFS[k], rec = gameScores()[k];
+            return `<tr><td class="ttl">${def.name}</td><td>${rec ? `<b>${rec.value}</b> ${def.suffix}` : '—'}</td></tr>`;
+        }).join('');
+        const gameRows = scoreRows + Object.entries(gamesBest)
+            .filter(([k]) => !GAME_SCORE_DEFS[k])
+            .map(([k, v]) => `<tr><td class="ttl">${esc(k)}</td><td>${v}</td></tr>`).join('');
 
         const total = passedCount + learned.length;
         const overallPct = Math.min(100, Math.round(total / (lessons.length + CURRICULUM.length) * 100));
@@ -2563,7 +3803,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const pct = Math.round((done.length / CURRICULUM.length) * 100);
         document.getElementById('home-panel-fill').style.width = pct + '%';
         document.getElementById('home-panel-pct').textContent = pct + '% Complete';
-        document.getElementById('home-panel-title').textContent = 'Starting Out';
+        document.getElementById('home-panel-title').textContent = homeUnitName();
 
         const box = document.getElementById('home-panel-lessons');
         box.innerHTML = '';
@@ -2595,11 +3835,325 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof inputFieldEl !== 'undefined' && inputFieldEl) inputFieldEl.focus();
     }
 
+    // ============================================================
+    // ---- STORE: coins, purchases, boosters ---------------------
+    // ============================================================
+    const STORE_CATALOG = [
+        // Themes (apply a theme, like the Themes tab)
+        { id: 'th-light',    cat: 'theme',   name: 'Daylight Theme',     emoji: '☀️', cost: 40,  desc: 'A bright, airy look for daylight typing.' },
+        { id: 'th-forest',   cat: 'theme',   name: 'Jungle Theme',       emoji: '🌴', cost: 50,  desc: 'Deep green foliage for jungle missions.' },
+        { id: 'th-emerald',  cat: 'theme',   name: 'Emerald Theme',      emoji: '💚', cost: 60,  desc: 'A soothing green look for calm typing.' },
+        { id: 'th-paper',    cat: 'theme',   name: 'Paper Theme',        emoji: '📜', cost: 50,  desc: 'Old parchment and ink — type like a scribe.' },
+        { id: 'th-sunset',   cat: 'theme',   name: 'Sunset Theme',       emoji: '🌇', cost: 60,  desc: 'Warm orange evenings on your screen.' },
+        { id: 'th-rainbow',  cat: 'theme',   name: 'Rainbow Theme',      emoji: '🌈', cost: 120, desc: 'An animated rainbow wash behind your words.' },
+        { id: 'th-ocean',    cat: 'theme',   name: 'Ocean Theme',        emoji: '🌊', cost: 80,  desc: 'Deep blue waves and sea-glass text.' },
+        { id: 'th-candy',    cat: 'theme',   name: 'Candy Pop Theme',    emoji: '🍬', cost: 100, desc: 'Bubblegum pinks and sweet pastels.' },
+        { id: 'th-galaxy',   cat: 'theme',   name: 'Galaxy Theme',       emoji: '🌌', cost: 150, desc: 'Typing among the stars.' },
+        // Games
+        { id: 'gm-catcher',  cat: 'game',    name: 'Word Catcher',       emoji: '🍎', cost: 50,  desc: 'Catch falling words before they land!' },
+        { id: 'gm-rain',     cat: 'game',    name: 'Word Rain',          emoji: '🌧', cost: 50,  desc: 'Type the words before they drop.' },
+        { id: 'gm-pit',      cat: 'game',    name: 'Pit Run',            emoji: '🌋', cost: 80,  desc: 'Leap the pits with fast, accurate typing.' },
+        { id: 'gm-lava',     cat: 'game',    name: 'Lava Leap',          emoji: '\u{1F30B}', cost: 90,  desc: 'Hop the lava rocks — one wrong letter and you sizzle!' },
+        { id: 'gm-race',     cat: 'game',    name: 'Cheetah Race',       emoji: '🐆', cost: 80,  desc: 'Race a cheetah across the savanna.' },
+        { id: 'gm-daily',    cat: 'game',    name: 'Daily Challenge',    emoji: '🌟', cost: 40,  desc: 'A fresh typing challenge every day.' },
+        { id: 'gm-custom',   cat: 'game',    name: 'Type Your Own',      emoji: '✏️', cost: 30, desc: 'Type any text you paste in yourself.' },
+        // Boosters & perks
+        { id: 'bs-doublecoin', cat: 'booster', name: 'Double Coins (10 min)', emoji: '✨', cost: 40,  desc: 'Earn 2x coins from every correct keystroke for 10 minutes.', once: false },
+        { id: 'bs-theme-spin', cat: 'booster', name: 'Mystery Theme Spin',    emoji: '🎁', cost: 30,  desc: 'Random theme unlock — could be a bargain or a jackpot!', once: false },
+        { id: 'bs-starboost',  cat: 'booster', name: 'Star Boost',            emoji: '⭐', cost: 50,  desc: 'A golden sparkle trail chases your cursor for 10 minutes.', once: false },
+        { id: 'bs-pack100',    cat: 'booster', name: '+100 Coins Pack',       emoji: '\u{1FA99}', cost: 0,   desc: 'A free top-up of 100 coins. One per day!', once: false, daily: true },
+    ];
+    const STORE_MYSTERY = [
+        { key: 'dark', label: 'Midnight 🌙', cost: 0 },
+        { key: 'emerald', label: 'Emerald 💚', cost: 60 },
+        { key: 'sunset', label: 'Sunset 🌇', cost: 60 },
+        { key: 'ocean', label: 'Ocean 🌊', cost: 80 },
+        { key: 'candy', label: 'Candy Pop 🍬', cost: 100 },
+        { key: 'galaxy', label: 'Galaxy 🌌', cost: 150 },
+    ];
+
+    function storeGet(key, dflt) {
+        try { const v = localStorage.getItem(key); return v === null ? dflt : JSON.parse(v); } catch (e) { return dflt; }
+    }
+    function storeSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+
+    function coinsGet() {
+        const base = storeGet('typing.coins', 0);
+        const bonus = storeGet('typing.coins.bonus', 0);
+        return base + bonus;
+    }
+    function coinsAdd(n) {
+        if (n <= 0) return;
+        if (coinMultActive()) { n *= 2; }
+        const base = storeGet('typing.coins', 0) + n;
+        storeSet('typing.coins', base);
+        coinsRefreshBadge();
+    }
+    function coinsSpend(n) {
+        if (coinsGet() < n) return false;
+        // Spend from bonus pool first so the base pool survives multiplier edge cases.
+        const bonus = storeGet('typing.coins.bonus', 0);
+        const fromBonus = Math.min(bonus, n);
+        storeSet('typing.coins.bonus', bonus - fromBonus);
+        storeSet('typing.coins', storeGet('typing.coins', 0) - (n - fromBonus));
+        coinsRefreshBadge();
+        return true;
+    }
+    function coinMultActive() {
+        const until = storeGet('typing.boost.doublecoin.until', 0);
+        return Date.now() < until;
+    }
+    function coinMultRemaining() {
+        return Math.max(0, Math.ceil((storeGet('typing.boost.doublecoin.until', 0) - Date.now()) / 60000));
+    }
+    function coinsRefreshBadge() {
+        const el = document.getElementById('home-coins-n');
+        if (el) el.textContent = String(coinsGet());
+    }
+
+    // ---- +100 COINS: one-time welcome grant -------------------
+    function grantWelcomeCoins() {
+        if (storeGet('typing.coins.welcome100', false)) return;
+        storeSet('typing.coins.welcome100', true);
+        coinsAdd(100);
+        if (typeof showToast === 'function') {
+            showToast('\u{1F389} +100 coins welcome bonus added to your wallet!', 'success');
+        }
+        if (typeof confettiBurst === 'function') { try { confettiBurst(60); } catch (e) {} }
+        coinsRefreshBadge();
+    }
+    // Run the grant shortly after load so the toast has somewhere to appear.
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => setTimeout(grantWelcomeCoins, 800));
+    } else {
+        setTimeout(grantWelcomeCoins, 800);
+    }
+    function storeOwned(id) { return storeGet('typing.store.owned', []).includes(id); }
+    function storeBuy(id) {
+        const item = STORE_CATALOG.find(x => x.id === id);
+        if (!item) return false;
+        if (item.once && storeOwned(id)) return false;
+        if (item.daily) {
+            const last = storeGet('typing.store.daily.' + id, 0);
+            if (Date.now() - last < 24 * 60 * 60 * 1000) {
+                showToast('Come back tomorrow for another free pack! ⏰', 'error');
+                return false;
+            }
+        }
+        if (!coinsSpend(item.cost)) {
+            showToast(`Not enough coins! You need ${item.cost - coinsGet()} more. 🪙`, 'error');
+            playFailSound();
+            return false;
+        }
+        // Mark the purchase as owned so it leaves the shop for good.
+        if (!storeOwned(id)) {
+            const owned = storeGet('typing.store.owned', []);
+            owned.push(id);
+            storeSet('typing.store.owned', owned);
+        }
+        playBadgeSound();
+        applyStoreItem(item);
+        renderStorePage();
+        return true;
+    }
+    function applyStoreItem(item) {
+        if (item.id.startsWith('th-')) {
+            const name = item.id.slice(3);
+            if (typeof applyTheme === 'function' && THEMES[name]) { applyTheme(name); storeSet('typing.store.theme.' + name, true); }
+            showToast(`Unlocked & applied ${item.emoji} ${item.name}!`, 'success');
+            confettiBurst(60);
+        } else if (item.id === 'bs-doublecoin') {
+            const until = Math.max(Date.now(), storeGet('typing.boost.doublecoin.until', 0)) + 10 * 60000;
+            storeSet('typing.boost.doublecoin.until', until);
+            showToast(`✨ Double coins active for ${Math.round((until - Date.now()) / 60000)} minutes!`, 'success');
+        } else if (item.id === 'bs-starboost') {
+            const until = Math.max(Date.now(), storeGet('typing.boost.star.until', 0)) + 10 * 60000;
+            storeSet('typing.boost.star.until', until);
+            showToast(`⭐ Star trail active for ${Math.round((until - Date.now()) / 60000)} minutes!`, 'success');
+        } else if (item.id === 'bs-pack100') {
+            storeSet('typing.store.daily.bs-pack100', Date.now());
+            coinsAdd(100);
+            showToast('\u{1FA99} +100 coins added to your wallet!', 'success');
+            confettiBurst(60);
+        } else if (item.id === 'bs-theme-spin') {
+            const pick = STORE_MYSTERY[Math.floor(Math.random() * STORE_MYSTERY.length)];
+            showToast(`🎁 The mystery box gave you: ${pick.label}!${pick.cost ? ` (worth ${pick.cost} 🪙)` : ''}`, 'success');
+            if (pick.cost > 50) { coinsAdd(Math.floor(pick.cost / 2)); confettiBurst(80); }
+        }
+    }
+
+    function renderStorePage() {
+        const box = document.getElementById('home-store-page');
+        if (!box) return;
+        const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+        const mult = coinMultActive() ? `<div class="store-mult-note">✨ Double Coins active — ${coinMultRemaining()} min left!</div>` : '';
+        const section = (title, icon) => `
+            <div class="store-section-h">${icon} ${title}</div>
+            <div class="store-grid">
+                ${STORE_CATALOG.filter(it => it.cat === title.split(' ')[0].toLowerCase() && !storeOwned(it.id)).map(it => {
+                    const owned = it.once && storeOwned(it.id);
+                    const afford = coinsGet() >= it.cost;
+                    let claimed = false;
+                    if (it.daily) {
+                        const last = storeGet('typing.store.daily.' + it.id, 0);
+                        claimed = Date.now() - last < 24 * 60 * 60 * 1000;
+                    }
+                    const disabled = owned || claimed;
+                    const btnLabel = owned ? '✓ Owned' : claimed ? '✓ Claimed — back tomorrow' : afford ? 'Claim' : 'Need ' + (it.cost - coinsGet()) + ' more';
+                    return `<div class="store-card${disabled ? ' owned' : ''}${afford || disabled ? '' : ' poor'}">
+                        <div class="store-card-emoji">${it.emoji}</div>
+                        <div class="store-card-name">${esc(it.name)}</div>
+                        <div class="store-card-desc">${esc(it.desc)}</div>
+                        <div class="store-card-row">
+                            <span class="store-price">🪙 ${it.cost}</span>
+                            <button class="store-buy-btn" data-buy="${it.id}" ${disabled ? 'disabled' : ''}>
+                                ${btnLabel}
+                            </button>
+                        </div>
+                    </div>`;
+                }).join('')}
+            </div>`;
+        box.innerHTML = `
+            <div class="prog-hero">
+                <div class="prog-hero-left">
+                    <div class="prog-avatar">🛒</div>
+                    <div>
+                        <div class="prog-title">Store</div>
+                        <div class="prog-sub">Earn coins by typing practice — then spend them here! You have <b>🪙 ${coinsGet()}</b></div>
+                    </div>
+                </div>
+            </div>
+            ${mult}
+            ${section('theme Themes', '🎨')}
+            ${section('game Games', '🎲')}
+            ${section('booster Boosters', '⚡')}`;
+        box.querySelectorAll('.store-buy-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (storeBuy(btn.dataset.buy)) {
+                    showToast('Purchase complete! 🎉', 'success');
+                    if (typeof buddyCelebrate === 'function') buddyCelebrate();
+                }
+            });
+        });
+    }
+
+    // ---------- Pets page (typing.com style: stats bar, pasture, collection) ----------
+    function renderPetsPage() {
+        const box = document.getElementById('home-pets-page');
+        if (!box) return;
+        const owned = petsOwned();
+        const stats = homeStats();
+        const wpm = stats.best_wpm || 0;
+        const acc = stats.best_accuracy || 100;
+        const secs = stats.total_practice_seconds || 0;
+        const timeStr = Math.floor(secs / 60) + ':' + String(Math.round(secs % 60)).padStart(2, '0');
+
+        const pasturePets = PET_SPECIES.filter(s => owned.includes(s.id)).map(sp => {
+            const svg = (typeof window.petSpriteSvg === 'function') ? window.petSpriteSvg(sp.id, 2) : '';
+            return '<span class="pasture-pet" data-pasture-pet="' + sp.id + '" title="' + sp.name + ' - click to pat!">' + svg + '</span>';
+        }).join('');
+
+        const rarities = ['COMMON', 'RARE', 'EPIC', 'LEGENDARY'];
+        const sections = rarities.map(rarity => {
+            const row = PET_SPECIES.filter(s => (s.rarity || 'COMMON') === rarity);
+            if (!row.length) return '';
+            const cards = row.map(sp => {
+                const has = owned.includes(sp.id);
+                const equipped = petSpeciesId() === sp.id;
+                const svg = (typeof window.petSpriteSvg === 'function') ? window.petSpriteSvg(sp.id, has ? 2 : 1) : '';
+                const name = has ? sp.name : '???';
+                const sub = has
+                    ? (equipped ? '<div class="pcard-sub gold">\u2B50 With you now</div>' : '<div class="pcard-sub">Owned \u2713</div>')
+                    : '<div class="pcard-sub price">\u{1FA99} ' + sp.cost + '</div>';
+                const action = has
+                    ? (equipped ? '' : '<div class="pcard-btn" data-pet-equip="' + sp.id + '">Equip</div>')
+                    : '<div class="pcard-btn buy" data-pet-buy="' + sp.id + '">Adopt</div>';
+                return '<div class="pcard' + (has ? ' owned' : ' locked') + (equipped ? ' equipped' : '') + '">' +
+                    '<div class="pcard-art' + (has ? '' : ' silhouette') + '">' + svg + '</div>' +
+                    '<div class="pcard-name">' + name + '</div>' + sub + action + '</div>';
+            }).join('');
+            return '<div class="rarity-banner"><span class="rarity-pill rarity-' + rarity.toLowerCase() + '">' + rarity + '</span></div>' +
+                '<div class="pet-panel"><div class="pet-panel-grid">' + cards + '</div></div>';
+        }).join('');
+
+        box.innerHTML = `
+            <div class="pp-stats">
+                <div class="pp-stat"><span class="pp-ico">⚡</span><div><small>Avg. Speed</small><b>${wpm} <em>WPM</em></b></div></div>
+                <div class="pp-stat"><span class="pp-ico">🎯</span><div><small>Avg. Acc.</small><b>${acc}%</b></div></div>
+                <div class="pp-stat"><span class="pp-ico">⏱</span><div><small>Typing Time</small><b>${timeStr}</b></div></div>
+                <div class="pp-stat"><span class="pp-ico">🪙</span><div><small>Coins</small><b>${coinsGet()}</b></div></div>
+            </div>
+
+            <div class="store-section-h">🛖 Your Pet Pasture (${owned.length}/${PET_SPECIES.length} adopted)</div>
+            <div class="pet-pasture" id="pet-pasture">
+                <div class="pasture-fence"></div>
+                <div class="pasture-grass"></div>
+                <div class="pasture-flowers">🌷 🌷 🌷</div>
+                <div class="pasture-pets" id="pasture-pets">${pasturePets || '<span class="pasture-empty">Adopt pets below and they\'ll play here!</span>'}</span>
+                </div>
+                <div class="pasture-gate">🚪</div>
+            </div>
+
+            <div class="store-section-h">🐾 Pet Collection</div>
+            ${sections}
+
+            <div class="pet-tip">💡 Tip: pass typing lessons and play games to earn coins, then adopt more pets! Click a pet in the pasture to pat it (+2 XP).</div>`;
+
+        petPastureStart();
+        box.querySelectorAll('[data-pet-buy]').forEach(b => b.addEventListener('click', () => petAdopt(b.dataset.petBuy)));
+        box.querySelectorAll('[data-pet-equip]').forEach(b => b.addEventListener('click', () => {
+            storeSet('typing.pet.species', b.dataset.petEquip);
+            playBadgeSound();
+            petRender(true);
+            renderPetsPage();
+        }));
+    }
+
+    // Pets wandering around the pasture scene
+    let pastureTimer = null;
+    function petPastureStart() {
+        if (pastureTimer) { clearInterval(pastureTimer); pastureTimer = null; }
+        const pets = document.querySelectorAll('#pasture-pets .pasture-pet');
+        if (!pets.length) return;
+        const state = [];
+        pets.forEach(el => {
+            state.push({ el, x: 8 + Math.random() * 78, y: 20 + Math.random() * 55,
+                         dx: (Math.random() < .5 ? -1 : 1) * (0.05 + Math.random() * 0.07),
+                         dy: (Math.random() < .5 ? -1 : 1) * (0.03 + Math.random() * 0.04) });
+        });
+        pets.forEach(el => {
+            el.addEventListener('click', () => {
+                el.classList.remove('boing'); void el.offsetWidth; el.classList.add('boing');
+                petAddXp(2);
+                showToast('\u{1F49B} Your pet loves the pats! +2 XP', 'success');
+            });
+        });
+        pastureTimer = setInterval(() => {
+            state.forEach(p => {
+                p.x += p.dx; p.y += p.dy;
+                if (p.x < 3 || p.x > 86) p.dx = -p.dx;
+                if (p.y < 15 || p.y > 78) p.dy = -p.dy;
+                p.el.style.left = p.x + '%';
+                p.el.style.top = p.y + '%';
+                p.el.classList.toggle('flip-x', p.dx < 0);
+            });
+        }, 60);
+    }
+
+    function hideHomeScreen() {
+        if (!homeScreen) return;
+        homeScreen.classList.add('home-hidden');
+        const c = document.querySelector('.container');
+        if (c) c.classList.remove('home-hidden');
+    }
     function showHomeScreen() {
         if (!homeScreen) return;
+        const lp0 = document.getElementById('landing-page');
+        if (lp0) lp0.classList.add('home-hidden');
         gameContainerEl.classList.add('home-hidden');
         homeScreen.classList.remove('home-hidden');
         renderHome();
+        if (pastureTimer) { clearInterval(pastureTimer); pastureTimer = null; }
         if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
     }
 
@@ -2668,7 +4222,16 @@ document.addEventListener('DOMContentLoaded', () => {
             inp.addEventListener('input', () => {
                 const v = inp.value.trim().toLowerCase();
                 if (!v) return;
-                if (miniGame.tryWord && miniGame.tryWord(v)) inp.value = '';
+                // Clear only on an exact catch. Partial matches must stay in
+                // the box so the player can keep typing the rest of the word.
+                const caught = miniGame.tryWord && miniGame.tryWord(v);
+                if (caught) inp.value = '';
+                else {
+                    // If what was typed doesn't match ANY falling word yet,
+                    // clear it right away so a typo doesn't block the game.
+                    const anyPartial = miniGame.anyPartialMatch ? miniGame.anyPartialMatch(v) : true;
+                    if (!anyPartial) inp.value = '';
+                }
             });
         }
         overlay.classList.remove('hidden');
@@ -2685,6 +4248,7 @@ document.addEventListener('DOMContentLoaded', () => {
         miniGame.raf = null;
         miniGame.active = null;
         miniGame.tryWord = null;
+        miniGame.anyPartialMatch = null;
         showHomeScreen();
         // Re-open the games tab so the player stays in the games area.
         const gamesBtn = document.querySelector('.home-nav button[data-tab="games"]');
@@ -2727,6 +4291,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             return false;
         };
+        miniGame.anyPartialMatch = (typed) => words.some(wd => wd.text.startsWith(typed));
 
         function draw(dt) {
             ctx.clearRect(0, 0, W, H);
@@ -2781,6 +4346,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         function endCatcher() {
             miniGameSaveBest('catcher', miniGame.score);
+            gameScoreForKey('catcher', miniGame.score);
             ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
             ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
             ctx.font = 'bold 42px sans-serif';
@@ -2831,6 +4397,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             return false;
         };
+        miniGame.anyPartialMatch = (typed) => words.some(wd => wd.text.startsWith(typed));
 
         function loop(now) {
             if (miniGame.active !== 'rain') return;
@@ -2869,6 +4436,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         function endRain() {
             miniGameSaveBest('rain', miniGame.score);
+            gameScoreForKey('rain', miniGame.score);
             ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
             ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
             ctx.font = 'bold 42px sans-serif';
@@ -2892,13 +4460,56 @@ document.addEventListener('DOMContentLoaded', () => {
             const gamesBox = document.getElementById('home-games');
             const progBox = document.getElementById('home-progress-page');
             const themesBox = document.getElementById('home-themes-page');
+            const storeBox = document.getElementById('home-store-page');
+            const petsBox = document.getElementById('home-pets-page');
+            const testsBox0 = document.getElementById('home-tests-page');
             const panelBox = document.querySelector('.home-panel');
             if (tab === 'progress' && progBox) {
                 // Show the dedicated progress page.
                 gamesBox.classList.add('home-hidden');
                 if (panelBox) panelBox.classList.add('home-hidden');
+                if (storeBox) storeBox.classList.add('home-hidden');
                 renderProgressPage();
                 progBox.classList.remove('home-hidden');
+                return;
+            }
+            if (tab === 'store' && storeBox) {
+                // Show the store page.
+                gamesBox.classList.add('home-hidden');
+                if (panelBox) panelBox.classList.add('home-hidden');
+                const tb2 = document.getElementById('home-tests-page');
+                if (tb2) tb2.classList.add('home-hidden');
+                if (themesBox) themesBox.classList.add('home-hidden');
+                if (progBox) progBox.classList.add('home-hidden');
+                renderStorePage();
+                storeBox.classList.remove('home-hidden');
+                return;
+            }
+            const testsBox = document.getElementById('home-tests-page');
+            if (petsBox) petsBox.classList.add('home-hidden');
+            if (testsBox) testsBox.classList.add('home-hidden');
+            const storeBox2 = document.getElementById('home-store-page');
+            if (storeBox2) storeBox2.classList.add('home-hidden');
+            if (tab === 'tests' && testsBox) {
+                // Dedicated typing-tests page.
+                gamesBox.classList.add('home-hidden');
+                if (progBox) progBox.classList.add('home-hidden');
+                if (themesBox) themesBox.classList.add('home-hidden');
+                if (panelBox) panelBox.classList.add('home-hidden');
+                renderTestsPage();
+                testsBox.classList.remove('home-hidden');
+                return;
+            }
+            if (tab === 'pets') {
+                // Dedicated pets page.
+                gamesBox.classList.add('home-hidden');
+                if (progBox) progBox.classList.add('home-hidden');
+                if (storeBox) storeBox.classList.add('home-hidden');
+                if (panelBox) panelBox.classList.add('home-hidden');
+                if (themesBox) themesBox.classList.add('home-hidden');
+                if (testsBox0) testsBox0.classList.add('home-hidden');
+                renderPetsPage();
+                petsBox.classList.remove('home-hidden');
                 return;
             }
             if (tab === 'themes' && themesBox) {
@@ -2912,34 +4523,437 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (progBox) progBox.classList.add('home-hidden');
             if (themesBox) themesBox.classList.add('home-hidden');
-            if (panelBox) panelBox.classList.remove('home-hidden');
-            if (tab === 'games' || tab === 'tests' || tab === 'pets' || tab === 'themes') {
-                if (tab === 'games' && !gamesBox.dataset.filled) {
-                    gamesBox.dataset.filled = '1';
-                    gamesBox.innerHTML = `
-                        <div class="home-game-card" data-game="catcher"><span class="gg">🍎</span>Word Catcher</div>
-                        <div class="home-game-card" data-game="rain"><span class="gg">🌧</span>Word Rain</div>
-                        <div class="home-game-card" data-game="pit"><span class="gg">🌋</span>Pit Run</div>
-                        <div class="home-game-card" data-game="race"><span class="gg">🐆</span>Cheetah Race</div>
-                        <div class="home-game-card" data-game="daily"><span class="gg">🌟</span>Daily Challenge</div>
-                        <div class="home-game-card" data-game="custom"><span class="gg">✏️</span>Type Your Own</div>`;
-                    gamesBox.querySelectorAll('.home-game-card').forEach(gc => {
-                        gc.addEventListener('click', () => {
-                            showHomeScreen();
-                            const g = gc.dataset.game;
-                            if (g === 'pit') { document.getElementById('pit-modal').classList.remove('hidden'); }
-                            else if (g === 'catcher') { openMiniGame('catcher'); }
-                            else if (g === 'rain') { openMiniGame('rain'); }
-                            else if (g === 'daily') { document.getElementById('daily-btn').click(); }
-                            else if (g === 'custom') { document.getElementById('custom-modal').classList.remove('hidden'); }
-                            else if (g === 'race') { loadLesson(0); }
-                        });
-                    });
-                }
-            }
-            if (tab === 'games') gamesBox.classList.remove('home-hidden');
+            if (panelBox) panelBox.classList.toggle('home-hidden', tab === 'games');
+            if (tab === 'games') { renderGamesGrid(); gamesBox.classList.remove('home-hidden'); }
+            else gamesBox.classList.add('home-hidden');
         });
     });
+
+    // ---------- Games grid with for-sale locks ----------
+    const GAMES_CATALOG = [
+        { key: 'catcher', emoji: '\u{1F34E}',       art: '\u{1F9BA}', name: 'Word Catcher',    theme: 'catcher', cost: 50, item: 'gm-catcher', tag: 'Catch falling words before they land!' },
+        { key: 'rain',    emoji: '\u{1F327}\uFE0F', art: '\u{1F327}\uFE0F', name: 'Word Rain',       theme: 'rain',    cost: 50, item: 'gm-rain',    tag: 'Type through the downpour!' },
+        { key: 'pit',     emoji: '\u{1F573}\uFE0F', art: '\u{1F573}\uFE0F', name: 'Pit Run',         theme: 'pit',     cost: 80, item: 'gm-pit',     tag: 'Leap over pits with every word!' },
+        { key: 'lava',    emoji: '\u{1F30B}',       art: '\u{1F30B}', name: 'Lava Leap',       theme: 'lava',    cost: 90, item: 'gm-lava',    tag: 'Hop the stepping stones before you burn!' },
+        { key: 'race',    emoji: '\u{1F406}',       art: '\u{1F3C1}', name: 'Cheetah Race',    theme: 'race',    cost: 80, item: 'gm-race',    tag: 'Race the fastest runner on two legs!' },
+        { key: 'daily',   emoji: '\u2B50',          art: '\u{1F31E}', name: 'Daily Challenge', theme: 'daily',   cost: 40, item: 'gm-daily',   tag: 'One fresh test every single day!' },
+        { key: 'custom',  emoji: '\u270F\uFE0F',    art: '\u{1F4DD}', name: 'Type Your Own',   theme: 'custom',  cost: 30, item: 'gm-custom',  tag: 'Type your own words, your own way!' },
+    ];
+    function gameUnlocked(g) {
+        return g.cost === 0 || storeOwned(g.item);
+    }
+    function launchGame(key) {
+        showHomeScreen();
+        if (key === 'pit') { document.getElementById('pit-modal').classList.remove('hidden'); }
+        else if (key === 'catcher') { openMiniGame('catcher'); }
+        else if (key === 'rain') { openMiniGame('rain'); }
+        else if (key === 'daily') { document.getElementById('daily-btn').click(); }
+        else if (key === 'custom') { document.getElementById('custom-modal').classList.remove('hidden'); }
+        else if (key === 'lava') { document.getElementById('lava-modal').classList.remove('hidden'); }
+        else if (key === 'race') { loadLesson(2); if (state.activeLesson) state.activeLesson.isCheetahRace = true; }
+    }
+    // ---------- Game scores: every game tracks a best score ----------
+    const GAME_SCORE_DEFS = {
+        'gm-catcher': { name: 'Word Catcher',   suffix: 'pts',  higher: true  },
+        'gm-rain':    { name: 'Word Rain',      suffix: 'pts',  higher: true  },
+        'gm-pit':     { name: 'Pit Run',        suffix: 'crossed', higher: true },
+        'gm-lava':    { name: 'Lava Leap',      suffix: 'cleared', higher: true },
+        'gm-race':    { name: 'Cheetah Race',   suffix: 'WPM',  higher: true  },
+        'gm-daily':   { name: 'Daily Challenge', suffix: 'WPM', higher: true  },
+        'gm-custom':  { name: 'Type Your Own',  suffix: 'WPM',  higher: true  },
+        'test':       { name: 'Speed Test',     suffix: 'WPM',  higher: true  },
+        'gauntlet':   { name: 'Typing Gauntlet', suffix: 'WPM', higher: true  },
+        'puzzle.easy':   { name: 'Puzzle (Easy)',   suffix: 'WPM', higher: true },
+        'puzzle.normal': { name: 'Puzzle (Normal)', suffix: 'WPM', higher: true },
+        'puzzle.hard':   { name: 'Puzzle (Hard)',   suffix: 'WPM', higher: true },
+    };
+    const GAME_SCORE_KEY = 'typing.game.scores';
+    function gameScores() {
+        try { return JSON.parse(localStorage.getItem(GAME_SCORE_KEY) || '{}'); } catch (e) { return {}; }
+    }
+    // Records a game score; returns true when it's a new personal best.
+    function gameScoreSubmit(key, value) {
+        const def = GAME_SCORE_DEFS[key];
+        if (!def || !isFinite(value)) return false;
+        const all = gameScores();
+        const prev = all[key];
+        const isBest = !prev || (def.higher ? value > prev.value : value < prev.value);
+        if (isBest) {
+            all[key] = { value, at: Date.now() };
+            try { localStorage.setItem(GAME_SCORE_KEY, JSON.stringify(all)); } catch (e) {}
+            if (prev) {
+                if (typeof showToast === 'function') showToast(`\u{1F3C6} New ${def.name} best: ${value} ${def.suffix}! (was ${prev.value})`, 'success');
+                if (typeof playSuperStarSound === 'function') playSuperStarSound();
+            }
+        }
+        return isBest;
+    }
+    // Convenience: submit a score for a GAMES_CATALOG key (catcher/rain/pit/...).
+    function gameScoreForKey(gameKey, value) {
+        const g = GAMES_CATALOG.find(x => x.key === gameKey);
+        return g ? gameScoreSubmit(g.item, value) : false;
+    }
+    function gameScoreText(key) {
+        const def = GAME_SCORE_DEFS[key];
+        const rec = gameScores()[key];
+        return def ? (rec ? `${rec.value} ${def.suffix}` : '\u2014') : '\u2014';
+    }
+
+    function renderGamesGrid() {
+        const gamesBox = document.getElementById('home-games');
+        if (!gamesBox) return;
+        gamesBox.dataset.filled = '1';
+        const shopGames = GAMES_CATALOG.filter(g => g.cost === 0 || !storeOwned(g.item));
+        gamesBox.innerHTML = `<div class="home-games-head">\u{1F3AE} Games \u2014 the \u{1F512} ones are for sale: buy once, play forever &mdash; bought games leave the shop for good!</div>` + shopGames.map(g => {
+            const owned = gameUnlocked(g);
+            const bestTxt = gameScoreText(g.item);
+            const words = g.name.split(' ');
+            const titleHtml = words.length > 1
+                ? `<span class="t1">${words[0]}</span><span class="t2">${words.slice(1).join(' ')}</span>`
+                : `<span class="t1">${g.name}</span>`;
+            return `<div class="home-game-card theme-${g.theme}${owned ? '' : ' game-locked'}" data-game="${g.key}">
+                <div class="gc-thumb">
+                    <span class="gc-emoji e1">${g.emoji}</span>
+                    <span class="gc-emoji e2">${g.emoji}</span>
+                    <span class="gc-emoji e3">${g.emoji}</span>
+                    <div class="gc-title">${titleHtml}</div>
+                    ${owned ? '' : '<span class="gc-lock">\u{1F512}</span>'}
+                </div>
+                <div class="g-name">${g.name}</div>
+                <div class="g-tag">${g.tag}</div>
+                ${owned ? `<button class="g-play">\u25B6 Play</button>` : `<div class="game-price">\u{1FA99} ${g.cost}</div>`}
+                ${owned && bestTxt !== '\u2014' ? `<div class="g-best">\u{1F3C6} Best: ${bestTxt}</div>` : ''}
+            </div>`;
+        }).join('');
+        gamesBox.querySelectorAll('.home-game-card').forEach(gc => {
+            gc.addEventListener('click', () => {
+                const g = GAMES_CATALOG.find(x => x.key === gc.dataset.game);
+                if (!g) return;
+                if (gameUnlocked(g)) { launchGame(g.key); return; }
+                if (storeBuy(g.item)) { renderGamesGrid(); launchGame(g.key); }
+            });
+        });
+    }
+    // ---------- Typing Puzzle: Easy / Normal / Hard word scrambles ----------
+    const PUZZLE_WORDS = {
+        easy: ['cat','dog','sun','hat','cup','bed','run','red','big','box','fox','pig','jam','net','map','van','leg','owl','pin','ten','bus','fan','hot','log'],
+        normal: ['apple','brick','cloud','dance','eagle','flame','grape','house','juice','lemon','mouse','night','ocean','piano','quiet','river','stone','tiger','umbra','voice','water','yacht','beach','plant'],
+        hard: ['keyboard','jellyfish','labyrinth','magnetic','notebook','pumpkin','raspberry','sandwich','thunder','umbrella','vacuum','wizard','xylophone','yesterday','adventure','butterfly','chocolate','dangerous','emergency','frequency','gymnastics','helicopter','invisible','kangaroo','mysterious','navigation','orchestra','paragraph','revolution','symphony']
+    };
+    const PUZZLE_LEVELS = {
+        easy:   { label: 'Easy',   emoji: '\u{1F331}', count: 5, targetWpm: 12, targetAcc: 90, reward: 30 },
+        normal: { label: 'Normal', emoji: '\u2B50',  count: 5, targetWpm: 20, targetAcc: 92, reward: 60 },
+        hard:   { label: 'Hard',   emoji: '\u{1F525}', count: 4, targetWpm: 28, targetAcc: 95, reward: 110 }
+    };
+    // Shuffle a word's letters, guaranteeing it doesn't stay scrambled-identical.
+    function puzzleScramble(word) {
+        if (word.length < 4) {
+            // Short words: swap two letters.
+            const a = word.split('');
+            [a[0], a[1]] = [a[1], a[0]];
+            return a.join('');
+        }
+        let out = word;
+        let guard = 0;
+        while (out === word && guard++ < 10) {
+            out = word.split('').sort(() => Math.random() - 0.5).join('');
+        }
+        return out;
+    }
+    function startTypingPuzzle(levelKey) {
+        const cfg = PUZZLE_LEVELS[levelKey];
+        if (!cfg) return;
+        const pool = PUZZLE_WORDS[levelKey] || PUZZLE_WORDS.easy;
+        const picks = [];
+        while (picks.length < cfg.count) {
+            const w = pool[Math.floor(Math.random() * pool.length)];
+            if (!picks.includes(w)) picks.push(w);
+        }
+        // Puzzle text = scrambled words separated by spaces; the typer rebuilds
+        // each word while solving. The displayed hint goes in the quest line.
+        const scrambled = picks.map(puzzleScramble).join(' ');
+        const hint = picks.join(' ');
+        const hs = document.getElementById('home-screen');
+        if (hs) hs.classList.add('home-hidden');
+        const cont = document.querySelector('.container');
+        if (cont) cont.classList.remove('home-hidden');
+        const lesson = {
+            title: `${cfg.emoji} Typing Puzzle — ${cfg.label}`,
+            quest: `Unscramble the letters and type the real words! ${cfg.count} hidden words. No hints — good luck!`,
+            text: scrambled,
+            targetWpm: cfg.targetWpm, targetAcc: cfg.targetAcc,
+            isChallenge: true, isPuzzle: true, puzzleLevel: levelKey, puzzleReward: cfg.reward,
+            puzzleWords: picks.slice()
+        };
+        puzzleReset(picks);
+        startLesson(lesson);
+    }
+    // ---------- Bible Quiz: multiple-choice quiz with streaks & reviews ----------
+    const BIBLE_QUIZ = {
+        easy: [
+            { q: "Who built the ark?", a: "Noah" },
+            { q: "Who was thrown into the lions' den?", a: "Daniel" },
+            { q: "Who was swallowed by a big fish?", a: "Jonah" },
+            { q: "Who was the first man?", a: "Adam" },
+            { q: "Who was the first woman?", a: "Eve" },
+            { q: "Who killed Goliath?", a: "David" },
+            { q: "Who received the Ten Commandments?", a: "Moses" },
+            { q: "Who was the strongest judge?", a: "Samson" },
+            { q: "Who was the father of Isaac?", a: "Abraham" },
+            { q: "In which city was Jesus born?", a: "Bethlehem" },
+            { q: "Who baptized Jesus?", a: "John" },
+            { q: "What is the first book of the Bible?", a: "Genesis" },
+            { q: "What is the last book of the Bible?", a: "Revelation" },
+            { q: "How many days did it rain in the flood?", a: "40" },
+            { q: "Who was tossed into a furnace of fire? Shadrach, Meshach and...?", a: "Abednego" },
+            { q: "Who denied Jesus three times?", a: "Peter" },
+            { q: "Which animal spoke to Balaam?", a: "Donkey" },
+            { q: "What was the name of Jesus' earthly father?", a: "Joseph" },
+            { q: "Who walked on water with Jesus?", a: "Peter" },
+            { q: "What did God create on the first day?", a: "Light" }
+        ],
+        normal: [
+            { q: "Which king built the first temple in Jerusalem?", a: "Solomon" },
+            { q: "Who succeeded Moses?", a: "Joshua" },
+            { q: "Which judge killed a thousand men with a donkey's jawbone?", a: "Samson" },
+            { q: "Who was thrown into the lions' den and was unharmed?", a: "Daniel" },
+            { q: "Which sea did Moses part?", a: "Red Sea" },
+            { q: "Who was the wife of Abraham?", a: "Sarah" },
+            { q: "Which apostle was a tax collector?", a: "Matthew" },
+            { q: "Who betrayed Jesus for thirty pieces of silver?", a: "Judas" },
+            { q: "Which book contains the Psalms?", a: "Psalms" },
+            { q: "Who was taken to heaven in a whirlwind?", a: "Elijah" },
+            { q: "Which king was swallowed by a great fish?", a: "Jonah" },
+            { q: "Who wrote most of the letters in the New Testament?", a: "Paul" },
+            { q: "In which city was Paul traveling when he had a vision?", a: "Damascus" },
+            { q: "Who was the high priest who tore his robe at Jesus' trial?", a: "Caiaphas" },
+            { q: "What did Jesus turn water into at Cana?", a: "Wine" },
+            { q: "How many books are in the Bible?", a: "66" },
+            { q: "Who was the longest-lived man in the Bible?", a: "Methuselah" },
+            { q: "Which disciple was called the Doubter?", a: "Thomas" },
+            { q: "Who was the Roman governor who washed his hands?", a: "Pilate" },
+            { q: "Which wilderness did the Israelites wander for 40 years?", a: "Wilderness" }
+        ],
+        hard: [
+            { q: "Which high priest's sentence against Jesus was overturned by Pilate?", a: "Caiaphas" },
+            { q: "Who was king of Israel when David became king?", a: "Saul" },
+            { q: "Which prophet hid the Israelites from the angel of death?", a: "Moses" },
+            { q: "In which book is the battle of Gog and Magog found?", a: "Ezekiel" },
+            { q: "Who was the high priest torn before during Jesus' trial?", a: "Caiaphas" },
+            { q: "Which epistle is called the Mount Everest of faith?", a: "Hebrews" },
+            { q: "Who was the first martyr of the early church?", a: "Stephen" },
+            { q: "Which king of Judah saw the copy of the Law in the temple?", a: "Josiah" },
+            { q: "Who interpreted Pharaoh's dreams seven years ahead?", a: "Joseph" },
+            { q: "Which book says 'the joy of the LORD is your strength'?", a: "Nehemiah" },
+            { q: "What was the name of Abraham's servant who found Isaac a wife?", a: "Eliezer" },
+            { q: "Which prophet was called while still in his mother's womb?", a: "Jeremiah" },
+            { q: "Who was the only king described as walking with God?", a: "Enoch" },
+            { q: "Which gospel was written mainly to Gentiles?", a: "Mark" },
+            { q: "In which city did the early believers first get called Christians?", a: "Antioch" },
+            { q: "Who wrote 'The Cost of Discipleship' and resisted the Nazis?", a: "Bonhoeffer" },
+            { q: "Which psalmist wrote 'The LORD is my shepherd'?", a: "David" },
+            { q: "Who was king of Israel when Elijah fled from Jezebel?", a: "Ahab" },
+            { q: "Which disciple was a Pharisee who persecuted the church?", a: "Saul" },
+            { q: "What river did Naaman wash in to heal of leprosy?", a: "Jordan" }
+        ]
+    };
+    const BIBLE_QUIZ_LEVELS = {
+        easy:   { emoji: '\u{1F331}', label: 'Easy',   count: 5, targetWpm: 15, targetAcc: 92, reward: 35 },
+        normal: { emoji: '⭐',        label: 'Normal', count: 5, targetWpm: 22, targetAcc: 94, reward: 70 },
+        hard:   { emoji: '\u{1F525}',        label: 'Hard',   count: 4, targetWpm: 30, targetAcc: 95, reward: 120 }
+    };
+    function startBibleQuiz(levelKey) {
+        const cfg = BIBLE_QUIZ_LEVELS[levelKey] || BIBLE_QUIZ_LEVELS.easy;
+        const pool = (BIBLE_QUIZ[levelKey] || BIBLE_QUIZ.easy).slice();
+        // shuffle and take `count` questions
+        for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+        const picks = pool.slice(0, Math.min(cfg.count, pool.length));
+        // Build multiple-choice options for each pick: correct answer + 3
+        // distractors drawn from other questions in the same pool.
+        const allAnswers = pool.map(p => p.a);
+        const questions = picks.map((p, idx) => {
+            const distractors = [];
+            while (distractors.length < 3) {
+                const cand = allAnswers[Math.floor(Math.random() * allAnswers.length)];
+                if (cand !== p.a && !distractors.includes(cand)) distractors.push(cand);
+            }
+            const options = [p.a].concat(distractors);
+            for (let i = options.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [options[i], options[j]] = [options[j], options[i]]; }
+            return { q: p.q, a: p.a, options: options };
+        });
+        window.__bibleState = {
+            level: levelKey,
+            questions: questions,
+            idx: 0,
+            score: 0,
+            streak: 0,
+            bestStreak: 0,
+            missed: [],
+            answered: false,
+        };
+        document.addEventListener('keydown', bibleQuizKey);
+        hideTypingUI(true);
+        renderBibleQuestion();
+        showToast(`${cfg.emoji} Bible Quiz — ${cfg.label}: ${questions.length} questions. Tap the correct answer!`, 'success');
+    }
+    // Show/hide the typing lesson UI; the quiz renders in its own panel.
+    function hideTypingUI(hide) {
+        const td = document.getElementById('text-display');
+        const inp = document.getElementById('input-field');
+        const qbox = document.getElementById('bible-qbox');
+        if (td) td.classList.toggle('hidden', !!hide);
+        if (inp) inp.classList.toggle('hidden', !!hide);
+        if (qbox) qbox.classList.add('hidden');
+        let panel = document.getElementById('bible-quiz-mode');
+        if (!panel) {
+            panel = document.createElement('div');
+            panel.id = 'bible-quiz-mode';
+            const host = document.querySelector('.container') || document.body;
+            host.insertBefore(panel, td && td.parentNode ? td : null);
+        }
+        panel.classList.toggle('hidden', !hide);
+    }
+    function renderBibleQuestion() {
+        const st = window.__bibleState;
+        if (!st) return;
+        const panel = document.getElementById('bible-quiz-mode');
+        if (!panel) return;
+        const q = st.questions[st.idx];
+        const total = st.questions.length;
+        const pct = Math.round((st.idx / total) * 100);
+        panel.innerHTML = `
+            <div class="bq-progress">
+                <div class="bq-progress-bar"><div class="bq-progress-fill" style="width:${pct}%"></div></div>
+                <div class="bq-progress-label">Question ${st.idx + 1} / ${total}</div>
+            </div>
+            <div class="bq-score">
+                <span class="chip">🪙 Reward: ${BIBLE_QUIZ_LEVELS[st.level].reward}</span>
+                <span class="chip">✅ Correct: ${st.score}</span>
+                <span class="chip bq-streak${st.streak >= 2 ? ' hot' : ''}">🔥 Streak: ${st.streak}</span>
+            </div>
+            <div class="bq-question-card">
+                <span class="bq-qnum">📖 Bible Question</span>
+                <div class="bq-qtext">${q.q}</div>
+            </div>
+            <div class="bq-options">
+                ${q.options.map((opt, i) => `<button class="bq-option" data-i="${i}"><span class="bq-letter">${String.fromCharCode(65 + i)}</span><span>${opt}</span></button>`).join('')}
+            </div>
+            <div class="bq-hint">💡 Tip: press <b>A–D</b> or <b>1–4</b> to answer, <b>Enter</b> for next</div>
+            <div class="bq-feedback"></div>
+            <div class="bq-next-row hidden"><button class="bq-next-btn">${st.idx + 1 >= total ? 'See Results 🎉' : 'Next Question →'}</button></div>`;
+        panel.querySelectorAll('.bq-option').forEach(btn => {
+            btn.addEventListener('click', () => answerBibleQuestion(parseInt(btn.dataset.i, 10), btn));
+        });
+        const nextBtn = panel.querySelector('.bq-next-btn');
+        if (nextBtn) nextBtn.addEventListener('click', nextBibleQuestion);
+    }
+    function answerBibleQuestion(i, btn) {
+        const st = window.__bibleState;
+        if (!st || st.answered) return;
+        st.answered = true;
+        const panel = document.getElementById('bible-quiz-mode');
+        const q = st.questions[st.idx];
+        const correct = q.options[i] === q.a;
+        panel.querySelectorAll('.bq-option').forEach(b => { b.disabled = true; });
+        const fb = panel.querySelector('.bq-feedback');
+        if (correct) {
+            st.score++;
+            st.streak++;
+            if (st.streak > st.bestStreak) st.bestStreak = st.streak;
+            btn.classList.add('correct');
+            const cheers = ['✓ Correct! Well done.', '✓ Amen! Nice knowledge.', '✓ Yes! Keep it up.', "✓ You know your Bible!"];
+            fb.textContent = cheers[Math.floor(Math.random() * cheers.length)];
+            fb.className = 'bq-feedback good';
+            playSuccessSound();
+            // streak bonus: 3 base coins, +2 more when on a 3+ streak
+            let gain = 3;
+            if (st.streak >= 3) { gain += 2; fb.textContent += ` 🔥 Streak x${st.streak}!`; }
+            if (typeof coinsAdd === 'function') coinsAdd(gain);
+            showToast(`+${gain} 🪙 — nice knowledge!`, 'success');
+        } else {
+            st.streak = 0;
+            st.missed.push(q);
+            btn.classList.add('wrong');
+            panel.querySelectorAll('.bq-option').forEach(b => {
+                if (b.querySelector('span:last-child') && b.querySelector('span:last-child').textContent === q.a) b.classList.add('correct');
+            });
+            fb.textContent = `✗ Not quite — the answer is "${q.a}".`;
+            fb.className = 'bq-feedback bad';
+            playFailSound();
+            panel.classList.add('bq-shake');
+            setTimeout(() => panel.classList.remove('bq-shake'), 450);
+        }
+        const row = panel.querySelector('.bq-next-row');
+        if (row) row.classList.remove('hidden');
+        const chip = panel.querySelector('.bq-score');
+        if (chip) chip.innerHTML = `<span class="chip">🪙 Reward: ${BIBLE_QUIZ_LEVELS[st.level].reward}</span><span class="chip">✅ Correct: ${st.score}</span><span class="chip bq-streak${st.streak >= 2 ? ' hot' : ''}">🔥 Streak: ${st.streak}</span>`;
+    }
+    function nextBibleQuestion() {
+        const st = window.__bibleState;
+        if (!st) return;
+        st.idx++;
+        if (st.idx >= st.questions.length) { finishBibleQuiz(); return; }
+        st.answered = false;
+        renderBibleQuestion();
+    }
+    // Keyboard shortcuts: A-D or 1-4 to answer, Enter/Space for next question.
+    function bibleQuizKey(e) {
+        const st = window.__bibleState;
+        if (!st) return; // listener removes itself when quiz ends
+        const panel = document.getElementById('bible-quiz-mode');
+        if (!panel || panel.classList.contains('hidden')) return;
+        const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        if (!st.answered) {
+            let i = -1;
+            if (k >= 'a' && k <= 'd') i = k.charCodeAt(0) - 97;
+            else if (k >= '1' && k <= '4') i = parseInt(k, 10) - 1;
+            if (i >= 0 && i < st.questions[st.idx].options.length) {
+                e.preventDefault();
+                const btns = panel.querySelectorAll('.bq-option');
+                if (btns[i]) answerBibleQuestion(i, btns[i]);
+            }
+        } else if (k === 'Enter' || k === ' ') {
+            e.preventDefault();
+            nextBibleQuestion();
+        }
+    }
+    function finishBibleQuiz() {
+        const st = window.__bibleState;
+        document.removeEventListener('keydown', bibleQuizKey);
+        const cfg = BIBLE_QUIZ_LEVELS[st.level];
+        const total = st.questions.length;
+        const pct = Math.round((st.score / st.questions.length) * 100);
+        const passed = st.score >= Math.ceil(total * 0.6);
+        hideTypingUI(false);
+        // Record score + award coins/XP like a cleared lesson.
+        gameScoreSubmit('bible.' + st.level, st.score);
+        if (typeof coinsAdd === 'function') coinsAdd(cfg.reward);
+        if (typeof petAddXp === 'function') petAddXp(passed ? 45 : 15);
+        // Show the standard results modal with quiz-specific messaging.
+        if (resultsTitleEl) {
+            resultsTitleEl.textContent = passed ? "Quiz Complete! 🎉" : "Quiz Finished 💪";
+            resultsTitleEl.classList.toggle('fail-title', !passed);
+        }
+        const stars = pct === 100 ? 3 : pct >= 80 ? 2 : passed ? 1 : 0;
+        const starTxt = stars ? '⭐'.repeat(stars) : '—';
+        if (resultsSummaryEl) resultsSummaryEl.innerHTML =
+            `Correct answers: <b>${st.score} / ${total}</b> (${pct}%)<br>${starTxt}` +
+            (st.bestStreak >= 2 ? ` &nbsp;·&nbsp; 🔥 Best streak: ${st.bestStreak}` : '') +
+            (st.missed.length ? `<br><small>Review: ${st.missed.map(m => `"${m.q}" → ${m.a}`).join('<br>')}</small>` : '');
+        if (resultsMessageEl) {
+            resultsMessageEl.textContent = passed
+                ? `Amen! ${st.level} Bible quiz cleared with ${st.score}/${total} correct. Knowledge grows! 🪙 +${cfg.reward} coins.`
+                : `You scored ${st.score}/${total}. Keep studying the Word — try again! You need ${Math.ceil(total * 0.6)} correct to clear.`;
+            resultsMessageEl.className = passed ? 'pass' : 'fail';
+        }
+        if (resultsStarsEl) { resultsStarsEl.innerHTML = ''; resultsStarsEl.style.display = 'none'; }
+        if (tryHardBtn) tryHardBtn.classList.add('hidden');
+        if (nextLessonBtn) nextLessonBtn.classList.add('hidden');
+        if (passed) { buddyCelebrate(); playSuccessSound(); } else { playFailSound(); }
+        window.__bibleState = null;
+        resultsModal.classList.remove('hidden');
+        recordSession(st.score, pct, passed);
+    }
 
     // ---------- Progress tab: full on-page progress view ----------
     function renderProgressPage() {
@@ -3007,14 +5021,87 @@ document.addEventListener('DOMContentLoaded', () => {
         <h3 class="prog-h">🎓 Learn to Type steps</h3>
         <table class="rp-table"><thead><tr><th>Step</th><th>Title</th><th>Status</th></tr></thead>
         <tbody>${learnRows}</tbody></table>
+        <div class="pk-card">
+            <div class="pk-head">
+                <h3 class="prog-h" style="margin:0">🎯 Top Problem Keys</h3>
+                <button class="prog-btn" id="pk-reset-btn" title="Clear your problem-key stats">↺ Reset Problem Keys</button>
+            </div>
+            <p class="pk-sub">We track the keys you miss most. Practice them below to smooth out your weak spots.</p>
+            <div id="pk-chart" class="pk-chart"></div>
+            <div id="pk-practice" class="pk-practice"></div>
+        </div>
+        <div class="pk-card" id="puzzle-card">
+            <div class="pk-head">
+                <h3 class="prog-h" style="margin:0">🧩 Typing Puzzle</h3>
+            </div>
+            <p class="pk-sub">Unscramble letters into words as fast as you can! Pick a level — harder puzzles pay more coins and count toward your progress.</p>
+            <div class="puzzle-row">
+                <button class="puzzle-btn" data-puzzle="easy"><span class="pz-emoji">🌱</span><b>Easy</b><small>5 short words · 🪙 30</small></button>
+                <button class="puzzle-btn" data-puzzle="normal"><span class="pz-emoji">⭐</span><b>Normal</b><small>5 medium words · 🪙 60</small></button>
+                <button class="puzzle-btn" data-puzzle="hard"><span class="pz-emoji">🔥</span><b>Hard</b><small>4 long words · 🪙 110</small></button>
+            </div>
+        </div>
+        <div class="pk-card" id="bible-quiz-card">
+            <div class="pk-head">
+                <h3 class="prog-h" style="margin:0">📖 Bible Quiz</h3>
+            </div>
+            <p class="pk-sub">Answer Bible questions with a tap! Read each question and pick the right answer from 4 choices. Harder quizzes pay more coins.</p>
+            <div class="puzzle-row">
+                <button class="puzzle-btn" data-bible="easy"><span class="pz-emoji">🌱</span><b>Easy</b><small>5 questions · 🪙 35</small></button>
+                <button class="puzzle-btn" data-bible="normal"><span class="pz-emoji">⭐</span><b>Normal</b><small>5 questions · 🪙 70</small></button>
+                <button class="puzzle-btn" data-bible="hard"><span class="pz-emoji">🔥</span><b>Hard</b><small>4 questions · 🪙 120</small></button>
+            </div>
+        </div>
         <h3 class="prog-h">🎮 Best game scores</h3>
         <table class="rp-table"><thead><tr><th>Game</th><th>Best</th></tr></thead>
-        <tbody>${gameRows}</tbody></table>`;
+        <tbody>${gameRows}</tbody></table>
+        <div class="seal-wall" id="prog-seal-wall"></div>`;
 
+        renderProblemKeys();
+        renderSealWall();
+        box.querySelectorAll('.puzzle-btn').forEach(btn => {
+            btn.addEventListener('click', () => startTypingPuzzle(btn.dataset.puzzle));
+        });
+        box.querySelectorAll('[data-bible]').forEach(btn => {
+            btn.addEventListener('click', () => startBibleQuiz(btn.dataset.bible));
+        });
+        const pkr = document.getElementById('pk-reset-btn');
+        if (pkr) pkr.addEventListener('click', () => { resetProblemKeys(); const rep0 = document.getElementById('prog-report-btn'); });
         const rep = document.getElementById('prog-report-btn');
         if (rep) rep.addEventListener('click', openProgressReport);
         const prn = document.getElementById('prog-print-btn');
         if (prn) prn.addEventListener('click', openProgressReport);
+    }
+
+
+    // ---------- Top Problem Keys: chart + practice ----------
+    function renderProblemKeys() {
+        const chart = document.getElementById('pk-chart');
+        const prac = document.getElementById('pk-practice');
+        if (!chart || !prac) return;
+        const entries = Object.entries(problemKeys()).sort((a, b) => b[1] - a[1]);
+        const total = entries.reduce((s, e) => s + e[1], 0);
+        if (!total) {
+            chart.innerHTML = '<div class="pk-empty">No problem keys yet — keep typing and we\'ll learn which keys are tricky for you! 🌱</div>';
+            prac.innerHTML = '';
+            return;
+        }
+        const top = entries.slice(0, 10);
+        const max = top[0][1];
+        chart.innerHTML = top.map(([k, n]) => {
+            const pct = Math.round(n / total * 100);
+            const hot = n >= max * 0.6;
+            return `<div class="pk-col" title="${n} misses">
+                <div class="pk-bar${hot ? ' hot' : ''}" style="height:${Math.max(8, n / max * 100)}%"></div>
+                <div class="pk-pct">${pct}%</div>
+                <div class="pk-key">${k.toUpperCase()}</div>
+            </div>`;
+        }).join('');
+        const keys = top.slice(0, 3).map(e => e[0]);
+        prac.innerHTML = `<div class="pk-practice-row">Practice these keys: <span class="pk-keys">${keys.map(k => `<b>${k.toUpperCase()}</b>`).join(' ')}</span>
+            <button class="pk-start" id="pk-start-btn">▶ Start Problem Keys Practice</button></div>`;
+        const btn = document.getElementById('pk-start-btn');
+        if (btn) btn.addEventListener('click', startProblemKeysPractice);
     }
 
     // ---------- Themes tab: full on-page theme picker ----------
@@ -3023,8 +5110,27 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!box) return;
         const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 
+        const storeOwnedFlag = name => {
+            if (name === 'dark') return true; // Midnight is always free
+            try {
+                if (typeof storeOwned === 'function' && storeOwned('th-' + name)) return true;
+                return !!JSON.parse(localStorage.getItem('typing.store.theme.' + name) || 'false');
+            } catch (e) { return false; }
+        };
+        const themeCost = name => {
+            const it = STORE_CATALOG.find(x => x.id === 'th-' + name);
+            return it ? it.cost : 0;
+        };
         const cards = Object.entries(THEMES).map(([id, t]) => {
             const active = id === currentThemeName;
+            const locked = t.premium && !storeOwnedFlag(id);
+            if (locked) {
+                return `<div class="tp-card locked-theme" data-store-go="1">
+                    <div class="tp-preview tp-locked-preview">🔒</div>
+                    <div class="tp-name">${t.emoji ? t.emoji + ' ' : ''}${esc(t.label || id)}</div>
+                    <div class="tp-status">Buy in the Store 🛒 \u00B7 🪙 ${themeCost(id)}</div>
+                </div>`;
+            }
             const hasPhoto = !!t['--bg-photo'];
             const bg = hasPhoto
                 ? `background-image:url('${t['--bg-photo']}');background-size:cover;background-position:center;`
@@ -3078,6 +5184,11 @@ document.addEventListener('DOMContentLoaded', () => {
         // Card clicks -> apply theme.
         box.querySelectorAll('.tp-card').forEach(card => {
             card.addEventListener('click', () => {
+                if (card.dataset.storeGo) {
+                    const storeBtn = document.querySelector('.home-nav button[data-tab="store"]');
+                    if (storeBtn) storeBtn.click();
+                    return;
+                }
                 applyTheme(card.dataset.theme);
                 renderThemesPage();
                 if (typeof showToast === 'function') {
@@ -3186,8 +5297,9 @@ document.addEventListener('DOMContentLoaded', () => {
         lessonTitleEl.parentNode.insertBefore(exitBtn, lessonTitleEl.nextSibling);
     }
 
-    // Boot: land on the home screen first (like typing.com).
-    showHomeScreen();
+    // Boot: land on the home screen first (like typing.com) —
+    // unless the visitor has no account yet, where the landing page shows instead.
+    if (typeof maybeShowLanding === 'function' && !maybeShowLanding()) showHomeScreen();
 
     // Tom speaks only on click - no auto-greetings on load.
     console.log('Typing trainer initialized.');
