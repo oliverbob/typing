@@ -90,7 +90,21 @@
     <!-- ===== Landing page (shown when no account has been created) ===== -->
     <div id="landing-page" class="landing-page home-hidden">
         <div class="landing-nav">
-            <div class="landing-logo">Typing<span>Tom</span> <small>by Dave Coder</small></div>
+            <div class="landing-nav-left">
+                <button class="landing-burger" id="landing-burger-btn" title="Menu"><i class="fas fa-bars"></i></button>
+                <div class="landing-logo">Typing<span>Tom</span> <small>by Dave Coder</small></div>
+            </div>
+            <div class="landing-nav-links">
+                <button class="landing-navlink" id="lnk-custom">Custom</button>
+                <button class="landing-navlink" id="lnk-game">Game</button>
+                <button class="landing-navlink" id="lnk-test">Typing Test</button>
+                <button class="landing-navlink" id="lnk-lesson">Lesson</button>
+                <label class="landing-dark-toggle" title="Dark mode">
+                    <input type="checkbox" id="landing-dark-check" checked>
+                    <span class="slider"></span>
+                    <span class="dark-label">Dark</span>
+                </label>
+            </div>
             <button class="landing-signin" id="landing-signin-btn"><i class="fas fa-user"></i> Log In / Sign Up</button>
         </div>
         <div class="landing-hero">
@@ -99,6 +113,66 @@
             <div class="landing-actions">
                 <button class="landing-cta" id="landing-start-btn"><i class="fas fa-play"></i> START PRACTICE!</button>
                 <button class="landing-cta landing-cta-account" id="landing-account-btn"><i class="fas fa-user-plus"></i> Create Account</button>
+            </div>
+            <div class="landing-showcase-row">
+                <button class="landing-bigbtn landing-bigbtn-test" id="landing-test-btn"><i class="fas fa-keyboard"></i> TYPING TEST</button>
+                <button class="landing-bigbtn landing-bigbtn-game" id="landing-game-btn"><i class="fas fa-gamepad"></i> PLAY GAME</button>
+            </div>
+
+            <!-- ===== App screenshot showcase ===== -->
+            <div class="landing-showcase" id="landing-showcase">
+                <button class="showcase-arrow" id="showcase-prev" aria-label="Previous"><i class="fas fa-chevron-left"></i></button>
+                <div class="showcase-frame">
+                    <div class="showcase-slide active" data-slide="0">
+                        <div class="showcase-title">🚗 Car Race Typing — race your friends by typing!</div>
+                        <div class="showcase-demo race-demo">
+                            <div class="race-row"><span class="race-name">Guest</span><span class="race-car" style="--x:60%">🚙</span><span class="race-wpm">51 wpm</span></div>
+                            <div class="race-row"><span class="race-name">Guest</span><span class="race-car" style="--x:35%">🚗</span><span class="race-wpm">35 wpm</span></div>
+                            <div class="race-row"><span class="race-name">Guest</span><span class="race-car" style="--x:38%">🚕</span><span class="race-wpm">37 wpm</span></div>
+                            <div class="race-row you"><span class="race-name">Guest <b>(you)</b></span><span class="race-car" style="--x:45%">🏎️</span><span class="race-wpm">46 wpm</span></div>
+                        </div>
+                        <div class="showcase-words">about media see look watch global noise when flash that field frame also spend first pouch come just your most which new want point decide and build peach these how</div>
+                        <input class="showcase-input" placeholder="" readonly>
+                    </div>
+                    <div class="showcase-slide" data-slide="1">
+                        <div class="showcase-title">⌨️ Touch Typing Lessons — finger by finger</div>
+                        <div class="showcase-demo lesson-demo">
+                            <div class="mini-keyboard">
+                                <div class="mk-row"><span class="mk">Q</span><span class="mk">W</span><span class="mk hot">E</span><span class="mk hot">R</span><span class="mk">T</span><span class="mk">Y</span><span class="mk">U</span><span class="mk">I</span><span class="mk">O</span><span class="mk">P</span></div>
+                                <div class="mk-row"><span class="mk">A</span><span class="mk hot">S</span><span class="mk hot">D</span><span class="mk hot">F</span><span class="mk">G</span><span class="mk">H</span><span class="mk hot">J</span><span class="mk hot">K</span><span class="mk hot">L</span><span class="mk">;</span></div>
+                                <div class="mk-row"><span class="mk">Z</span><span class="mk">X</span><span class="mk">C</span><span class="mk">V</span><span class="mk">B</span><span class="mk">N</span><span class="mk">M</span></div>
+                            </div>
+                            <p class="showcase-note">Learn the home row first, then expand key by key with Tom guiding your fingers.</p>
+                        </div>
+                    </div>
+                    <div class="showcase-slide" data-slide="2">
+                        <div class="showcase-title">📊 Realtime Statistics & Progress</div>
+                        <div class="showcase-demo stats-demo">
+                            <div class="stat-chip">🚀 <b>51</b> WPM</div>
+                            <div class="stat-chip">🎯 <b>96</b>% acc</div>
+                            <div class="stat-chip">🔥 <b>12</b> day streak</div>
+                            <div class="stat-chip">⭐ <b>Level 4</b></div>
+                            <p class="showcase-note">Every lesson tracks speed, accuracy and weak keys so you always improve.</p>
+                        </div>
+                    </div>
+                    <div class="showcase-slide" data-slide="3">
+                        <div class="showcase-title">🎮 Fun Games — Pit Run & Lava Leap</div>
+                        <div class="showcase-demo games-demo">
+                            <span class="game-chip">🕳️ Pit Run</span>
+                            <span class="game-chip">🌋 Lava Leap</span>
+                            <span class="game-chip">🐆 Cheetah Race</span>
+                            <span class="game-chip">📖 Bible Quiz</span>
+                            <p class="showcase-note">Master your typing inside exciting games with Roary & Bo!</p>
+                        </div>
+                    </div>
+                </div>
+                <button class="showcase-arrow" id="showcase-next" aria-label="Next"><i class="fas fa-chevron-right"></i></button>
+                <div class="showcase-dots" id="showcase-dots">
+                    <span class="dot active" data-dot="0"></span>
+                    <span class="dot" data-dot="1"></span>
+                    <span class="dot" data-dot="2"></span>
+                    <span class="dot" data-dot="3"></span>
+                </div>
             </div>
             <div class="landing-features">
                 <span><i class="fas fa-hand-pointer"></i> Learn touch typing</span>
@@ -131,6 +205,16 @@
                     <div class="landing-browser"><i class="fab fa-internet-explorer"></i><span>IE</span></div>
                 </div>
                 <p class="landing-browser-note">Just open the link in your browser and start typing.</p>
+            </div>
+            <div class="landing-info-cards">
+                <div class="info-card">
+                    <h3>What is Touch Typing?</h3>
+                    <p>Touch typing is the skill of typing without looking at the keyboard. Your fingers learn to rest on the <b>home row</b> (A S D F J K L ;) and reach every key from there using the right finger. Typists who use touch typing can type 40–80+ words per minute, keep their eyes on the screen, and type with far fewer mistakes.</p>
+                </div>
+                <div class="info-card">
+                    <h3>Why TypingTom?</h3>
+                    <p>TypingTom makes learning to type free, fun and effective: guided finger lessons, live WPM & accuracy stats, games that turn practice into a race, and progress you can actually see grow. No installs, no account required — just open a browser and start typing!</p>
+                </div>
             </div>
             <p class="landing-quote">"To be a Touch Typist, you just need to be a TypingTom ;)"</p>
         </div>

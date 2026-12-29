@@ -3493,6 +3493,62 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const lqResetBtn = document.getElementById('landing-quiz-reset');
     if (lqResetBtn) lqResetBtn.addEventListener('click', lqReset);
+
+    // ===== TypingTom-style landing: nav links, big buttons, showcase carousel =====
+    const lnkCustom = document.getElementById('lnk-custom');
+    const lnkGame = document.getElementById('lnk-game');
+    const lnkTest = document.getElementById('lnk-test');
+    const lnkLesson = document.getElementById('lnk-lesson');
+    const landingTestBtn = document.getElementById('landing-test-btn');
+    const landingGameBtn = document.getElementById('landing-game-btn');
+    const landingDarkCheck = document.getElementById('landing-dark-check');
+
+    function goPractice() {
+        try { localStorage.setItem('typing.started', '1'); } catch (e) {}
+        if (landingPage) landingPage.classList.add('home-hidden');
+        const doneSteps = learnCompleted();
+        const step = CURRICULUM.findIndex((_, i) => !doneSteps.includes(i));
+        if (step === -1) loadLesson(0);
+        else startLearnFromHome(step);
+    }
+    // (goPractice reuses the same flow as START PRACTICE)
+
+    if (lnkCustom) lnkCustom.addEventListener('click', () => { goPractice(); setTimeout(() => { const cm = document.getElementById('custom-btn'); if (cm) cm.click(); }, 300); });
+    if (lnkLesson) lnkLesson.addEventListener('click', () => { goPractice(); setTimeout(() => { const lb = document.getElementById('learn-btn'); if (lb) lb.click(); }, 300); });
+    if (lnkTest) lnkTest.addEventListener('click', () => { goPractice(); setTimeout(() => { const db = document.getElementById('daily-btn'); if (db) db.click(); }, 300); });
+    if (lnkGame) lnkGame.addEventListener('click', () => { goPractice(); setTimeout(() => { const pb = document.getElementById('pit-btn'); if (pb) pb.click(); }, 300); });
+
+    if (landingTestBtn) landingTestBtn.addEventListener('click', () => {
+        // jump to the landing quiz box and focus it
+        const box = document.querySelector('.landing-quiz-box');
+        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const inp = document.getElementById('landing-quiz-input');
+        if (inp) setTimeout(() => inp.focus(), 400);
+    });
+    if (landingGameBtn) landingGameBtn.addEventListener('click', () => { goPractice(); setTimeout(() => { const pb = document.getElementById('pit-btn'); if (pb) pb.click(); }, 300); });
+
+    if (landingDarkCheck) landingDarkCheck.addEventListener('change', () => {
+        document.body.classList.toggle('light-mode', !landingDarkCheck.checked);
+    });
+
+    // Showcase carousel
+    const showcaseSlides = document.querySelectorAll('.showcase-slide');
+    const showcaseDots = document.querySelectorAll('#showcase-dots .dot');
+    let showcaseIdx = 0;
+    function showSlide(i) {
+        showcaseIdx = (i + showcaseSlides.length) % showcaseSlides.length;
+        showcaseSlides.forEach((s, si) => s.classList.toggle('active', si === showcaseIdx));
+        showcaseDots.forEach((d, di) => d.classList.toggle('active', di === showcaseIdx));
+    }
+    const showPrev = document.getElementById('showcase-prev');
+    const showNext = document.getElementById('showcase-next');
+    if (showPrev) showPrev.addEventListener('click', () => showSlide(showcaseIdx - 1));
+    if (showNext) showNext.addEventListener('click', () => showSlide(showcaseIdx + 1));
+    showcaseDots.forEach(d => d.addEventListener('click', () => showSlide(parseInt(d.dataset.dot, 10))));
+    // auto-advance every 6s while the landing is visible
+    setInterval(() => {
+        if (landingPage && !landingPage.classList.contains('home-hidden')) showSlide(showcaseIdx + 1);
+    }, 6000);
     if (landingSigninBtn) landingSigninBtn.addEventListener('click', () => showAuthModal('login'));
     if (landingAccountBtn) landingAccountBtn.addEventListener('click', () => showAuthModal('register'));
     if (landingStartBtn) landingStartBtn.addEventListener('click', () => {
