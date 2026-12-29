@@ -3542,6 +3542,34 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (landingGameBtn) landingGameBtn.addEventListener('click', () => { goPractice(); setTimeout(() => { const pb = document.getElementById('pit-btn'); if (pb) pb.click(); }, 300); });
 
+    // ---- Burger menu on the landing page ----
+    const landingBurger = document.getElementById('landing-burger-btn');
+    const landingMenu = document.getElementById('landing-menu');
+    if (landingBurger && landingMenu) {
+        landingBurger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            landingMenu.classList.toggle('open');
+        });
+        // close menu when clicking anywhere else
+        document.addEventListener('click', (e) => {
+            if (!landingMenu.contains(e.target) && e.target !== landingBurger && !landingBurger.contains(e.target)) {
+                landingMenu.classList.remove('open');
+            }
+        });
+        landingMenu.querySelectorAll('.landing-menu-item').forEach((item) => {
+            item.addEventListener('click', () => {
+                landingMenu.classList.remove('open');
+                const act = item.dataset.menu;
+                if (act === 'lesson') { if (lnkLesson) lnkLesson.click(); }
+                else if (act === 'custom') { if (lnkCustom) lnkCustom.click(); }
+                else if (act === 'game') { if (lnkGame) lnkGame.click(); }
+                else if (act === 'test') { if (lnkTest) lnkTest.click(); }
+                else if (act === 'register') showAuthModal('register');
+                else if (act === 'login') showAuthModal('login');
+            });
+        });
+    }
+
     if (landingDarkCheck) landingDarkCheck.addEventListener('change', () => {
         document.body.classList.toggle('light-mode', !landingDarkCheck.checked);
     });
