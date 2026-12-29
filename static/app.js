@@ -2803,12 +2803,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const user = currentUserId();
         let guest = false;
         try { guest = localStorage.getItem('typing.guest') === '1'; } catch (e) {}
+        // Keep the home header in sync with the actual account name.
+        const homeUserEl = document.getElementById('home-username');
+        if (homeUserEl) {
+            const label = user ? user : (guest ? 'Guest' : 'Log in');
+            homeUserEl.innerHTML = label.replace(/[<&>]/g, '') + ' <i class="fas fa-caret-down"></i>';
+        }
         if (user) {
             userBadge.style.display = 'inline-flex';
             userBadgeName.textContent = user;
         } else if (guest) {
             userBadge.style.display = 'inline-flex';
-            userBadgeName.textContent = 'Guest · log in';
+            userBadgeName.textContent = 'Guest \u00b7 log in';
         } else {
             userBadge.style.display = 'none';
         }
@@ -2843,10 +2849,14 @@ document.addEventListener('DOMContentLoaded', () => {
             if (username.toLowerCase() === 'dave') {
                 authErrorMessage('Please type your own name, not Dave.'); return;
             }
-            let mine = '';
-            try { mine = (localStorage.getItem('typing.myname') || '').toLowerCase(); } catch (e) {}
-            if (mine && username.toLowerCase() === mine) {
-                authErrorMessage('That is already your name — type a different username.'); return;
+            // Only warn if THIS browser already created THIS exact account under this name.
+            const myNames = [];
+            try {
+                const saved = JSON.parse(localStorage.getItem('typing.myaccounts') || '[]');
+                if (Array.isArray(saved)) myNames.push(...saved.map(s => String(s).toLowerCase()));
+            } catch (e) {}
+            if (myNames.includes(username.toLowerCase())) {
+                authErrorMessage('That is already your name — log in instead.'); return;
             }
         }
         authLoginBtn.disabled = true;
@@ -2857,6 +2867,11 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 localStorage.removeItem('typing.guest');
                 localStorage.setItem('typing.account.created', '1');
+                let saved = [];
+                try { saved = JSON.parse(localStorage.getItem('typing.myaccounts') || '[]') || []; } catch (e) { saved = []; }
+                if (!Array.isArray(saved)) saved = [];
+                if (!saved.includes(data.user)) saved.push(data.user);
+                localStorage.setItem('typing.myaccounts', JSON.stringify(saved));
                 localStorage.setItem('typing.myname', data.user);
             } catch (e) {}
             userModal.classList.add('hidden');
